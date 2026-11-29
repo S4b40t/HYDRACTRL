@@ -86,6 +86,36 @@ test("a large backward regrid cannot replay previously crossed beat numbers", ()
   expect(trigger()).toEqual({ downbeat: false });
 });
 
+test("repeated downbeat alignment never replays a beat or triggers on the regrid", () => {
+  let anchor = { ...createLinkTimeline(), grid: 3.8 };
+  let nowUs = 0;
+  const trigger = createLinkBeatTrigger(() => ({
+    ...projectLink(anchor, nowUs),
+    synced: true,
+    epoch: anchor.epoch,
+    bpm: anchor.bpm,
+    quantum: anchor.quantum,
+    atUs: nowUs,
+  }));
+  const tick = (atUs) => {
+    nowUs = atUs;
+    return trigger();
+  };
+  const align = (atUs) => {
+    anchor = anchorLink(anchor, atUs, { phase: 0, quantum: 4, bpm: 120 });
+    return tick(atUs);
+  };
+
+  expect(tick(0)).toBeNull();
+  expect(tick(100001)).toEqual({ downbeat: true });
+  expect(align(400000)).toBeNull();
+  expect(tick(900001)).toEqual({ downbeat: false });
+  expect(align(1250000)).toBeNull();
+  expect(tick(1750001)).toBeNull();
+  expect(tick(2250001)).toEqual({ downbeat: false });
+  expect(tick(2250002)).toBeNull();
+});
+
 test("install leaves a user-defined namespace intact", () => {
   const existing = { hydractrlLink: { ownedBySketch: true } };
   expect(installLinkClient(existing, {})).toBeNull();
