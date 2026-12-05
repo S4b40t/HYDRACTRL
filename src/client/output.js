@@ -30,6 +30,7 @@ import {
 } from "./core/editorSnapshot.js";
 import { buildOutputSocketUrl, detectOutputServer } from "./core/outputProtocol.js";
 import { createPrimaryRunner } from "./core/primaryRunner.js";
+import { createRenderLoop } from "./core/renderLoop.js";
 import { executeSketch } from "./core/sketchRunner.js";
 import { lockHydraTempo, normalizeTempo } from "./core/tempo.js";
 import { readSketchFromHash } from "./plugins/UrlSharePlugin.js";
@@ -45,6 +46,7 @@ window.nanoY = 0.5;
 
 // Same instance options as the main page, so sketches behave identically
 const HYDRA_OPTIONS = {
+  autoLoop: false,
   detectAudio: true,
   enableStreamCapture: false,
   numBins: 6,
@@ -70,7 +72,7 @@ function clearStatus() {
   statusElement()?.remove();
 }
 
-async function initHydra() {
+async function initHydra(signal) {
   const container = document.getElementById("hydra-canvas");
   const canvas = document.createElement("canvas");
   canvas.width = window.innerWidth || 1280;
@@ -79,21 +81,50 @@ async function initHydra() {
   container.appendChild(canvas);
 
   const hydraModule = await import("hydra-synth");
+  if (signal.aborted) return null;
   const HydraSynth = hydraModule.default || hydraModule;
   const hydra = audioInputs.attach(() => new HydraSynth({ canvas, ...HYDRA_OPTIONS }));
 
-  window.addEventListener("resize", () => {
-    hydra.setResolution(window.innerWidth, window.innerHeight);
-  });
+  window.addEventListener(
+    "resize",
+    () => hydra.setResolution(window.innerWidth, window.innerHeight),
+    { signal },
+  );
   return hydra;
 }
 
 async function init() {
+  const events = new AbortController();
+  let renderLoop;
+  let socket;
+  let codeOverlay;
+  let hydra;
+  function dispose() {
+    if (events.signal.aborted) return;
+    events.abort();
+    renderLoop?.stop();
+    socket?.dispose();
+    codeOverlay?.dispose();
+    audioInputs.dispose();
+    hydra?.regl.destroy();
+  }
+
+  window.addEventListener(
+    "pagehide",
+    (event) => {
+      if (!event.persisted) dispose();
+    },
+    { signal: events.signal },
+  );
   try {
-    const hydra = await initHydra();
+    hydra = await initHydra(events.signal);
+    if (!hydra || events.signal.aborted) return;
     window.mainHydra = hydra;
+    renderLoop = createRenderLoop((dt) => hydra.tick(dt));
+    renderLoop.start();
 
     const { P5Wrapper } = await import("./p5-wrapper.ts");
+    if (events.signal.aborted) return;
     window.P5 = P5Wrapper;
 
     // Regular browsers keep an AudioContext suspended until a user gesture;
@@ -102,10 +133,9 @@ async function init() {
       const context = window.a?.context;
       if (context && context.state === "suspended") context.resume().catch(() => {});
     };
-    document.addEventListener("pointerdown", resumeAudio);
-    document.addEventListener("keydown", resumeAudio);
+    document.addEventListener("pointerdown", resumeAudio, { signal: events.signal });
+    document.addEventListener("keydown", resumeAudio, { signal: events.signal });
 
-    let socket = null;
     let hasRunSketch = false;
     const primary = new URLSearchParams(window.location.search).has("primary");
     const primaryRunner = primary ? createPrimaryRunner({ hydra }) : null;
@@ -115,7 +145,7 @@ async function init() {
     lockHydraTempo(hydra, () => tempo);
 
     // Part of the page, so the frames the desktop app shares carry it
-    const codeOverlay = createCodeOverlayView(document.getElementById("hydra-canvas"));
+    codeOverlay = createCodeOverlayView(document.getElementById("hydra-canvas"));
     let overlaySettings = normalizeCodeOverlay(null);
     // Until the interface sends the editor, the overlay shows the code that runs here
     let followsEditor = false;
@@ -162,12 +192,14 @@ async function init() {
       else console.error("[output] sketch failed:", result.message);
       const reply = { type: "result", id: message.id, success: result.success };
       if (!result.success) reply.message = result.message;
+      else if (result.bandRanges !== undefined) reply.bandRanges = result.bandRanges;
       socket?.send(reply);
     }
 
     const urlSketch = readSketchFromHash(window.location.hash);
     if (urlSketch !== null) {
       await run({ setup: "", main: urlSketch });
+      if (events.signal.aborted) return;
     }
 
     socket = createReconnectingSocket({
@@ -180,7 +212,10 @@ async function init() {
       },
       onMessage: (message) => {
         if (message.type === "sketch") {
-          run({ setup: message.setup, main: message.main }, message.runId);
+          run(
+            { setup: message.setup, main: message.main, bandRanges: message.bandRanges },
+            message.runId,
+          );
         } else if (message.type === "run" && primaryRunner) {
           runForInterface(message);
         } else if (message.type === "state") {
@@ -218,13 +253,16 @@ async function init() {
       tempo: () => (tempo ? { ...tempo, bpmNow: hydra.synth.bpm } : null),
     };
 
-    if (await detectOutputServer()) {
+    const available = await detectOutputServer();
+    if (events.signal.aborted) return;
+    if (available) {
       if (!hasRunSketch) setStatus("waiting for HYDRACTRL");
       socket.connect();
     } else if (!hasRunSketch) {
       setStatus("no HYDRACTRL server on this host, open with a #sketch= link");
     }
   } catch (error) {
+    dispose();
     console.error("[output] failed to start:", error);
     setStatus(`failed to start: ${error.message || error}`);
   }
