@@ -49,7 +49,7 @@ try {
         `hydractrl-slot-bank-${bank}-slot-${index}`,
         `globalThis.midiRuns = (globalThis.midiRuns || 0) + 1;
          globalThis.midiScene = ${JSON.stringify(name)};
-         globalThis.midiValue = midiParam(${JSON.stringify(name)}, ${JSON.stringify({ ...definition, smoothing: 25 })});
+         globalThis.midiValue = midiParam(${JSON.stringify(name)}, ${JSON.stringify({ ...definition, attack: 25, release: 25 })});
          solid(midiValue, 0, 0).out();`,
       );
     };
@@ -96,6 +96,9 @@ try {
   await learn("First · Unassigned", [0xb0, 31, 100]);
 
   const head = await context.newPage();
+  const outputSocket = head.waitForEvent("websocket", (socket) =>
+    socket.url().endsWith("/ws/output"),
+  );
   await head.goto(`${url}/output?primary`);
   await scene(head, "First");
   const initialRuns = await page.evaluate(() => window.midiRuns);
@@ -225,6 +228,134 @@ try {
     ]),
     [2, 4],
   );
+
+  const setup = await readFile(new URL("../docs/midi-easing/setup.js", import.meta.url), "utf8");
+  const sketch = await readFile(new URL("../docs/midi-easing/sketch.js", import.meta.url), "utf8");
+  await page.evaluate(
+    ({ setup, sketch }) => {
+      localStorage.setItem("hydractrl-setup-code", setup);
+      localStorage.setItem(
+        "hydractrl-slot-bank-0-slot-1",
+        `globalThis.midiScene = "Easing diagnostic";\n${sketch}`,
+      );
+    },
+    { setup, sketch },
+  );
+  await page.reload();
+  await midiReady();
+  await openSystem();
+  await page.getByRole("combobox", { name: "MIDI input" }).selectOption(genericId);
+  await send([0x90, 49, 100]);
+  await scene(page, "Easing diagnostic");
+  await scene(head, "Easing diagnostic");
+  await page.getByText("MIDI mappings", { exact: true }).click();
+  const labels = ["Linear", "Smoothstep", "Ease in", "Ease out", "Ease out power 4", "Elastic"];
+  for (const [index, label] of labels.entries()) {
+    await learn(`${label} · Unassigned`, [0xb0, 40 + index, 0]);
+  }
+
+  // Hold both transition clocks still while the numeric target is delivered.
+  // Advance them together to observe the same progress on both renderers.
+  const values = (renderer) =>
+    renderer.evaluate(() => window.midiEasingDiagnostic.map((get) => get()));
+  for (const renderer of [page, head]) {
+    await renderer.evaluate(() => {
+      window.midiEasingTime = performance.now();
+      performance.now = () => window.midiEasingTime;
+    });
+  }
+  const advance = (ms) =>
+    Promise.all(
+      [page, head].map((renderer) =>
+        renderer.evaluate((ms) => {
+          window.midiEasingTime += ms;
+        }, ms),
+      ),
+    );
+  for (let index = 0; index < labels.length; index++) await send([0xb0, 40 + index, 25]);
+  const target = 76 / 127;
+  const delivered = (await outputSocket).waitForEvent("framereceived", ({ payload }) => {
+    const message = JSON.parse(payload);
+    return (
+      message.type === "parameters" &&
+      message.values.some(([name, value]) => name === "Elastic" && value === target)
+    );
+  });
+  for (let index = 0; index < labels.length; index++) await send([0xb0, 40 + index, 76]);
+  await delivered;
+  assert.deepEqual(await values(page), Array(6).fill(0.2));
+  await advance(200);
+  const between = 0.2 + (target - 0.2) * 0.5;
+  const closeTo = (actual, expected) => Math.abs(actual - expected) < 1e-9;
+  const editorValues = await values(page);
+  assert.ok(closeTo(editorValues[0], target));
+  assert.ok(closeTo(editorValues[1], between));
+  assert.ok(closeTo(editorValues[2], 0.2 + (target - 0.2) / 4));
+  assert.ok(closeTo(editorValues[3], target));
+  assert.ok(closeTo(editorValues[4], 0.2 + (target - 0.2) * (15 / 16)));
+  assert.ok(editorValues[5] > target && editorValues[5] <= 1);
+  assert.deepEqual(await values(head), editorValues);
+  await advance(400);
+  assert.deepEqual(await values(page), Array(6).fill(target));
+  assert.deepEqual(await values(head), Array(6).fill(target));
+  await send([0x90, 48, 100]);
+  await scene(page, "First");
+  await scene(head, "First");
+  await send([0x90, 49, 100]);
+  await scene(page, "Easing diagnostic");
+  await scene(head, "Easing diagnostic");
+  assert.deepEqual(await values(page), Array(6).fill(0.2));
+  assert.deepEqual(await values(head), Array(6).fill(0.2));
+
+  const articulation = () => page.getByText("Linear · CC 40 · Ch 1", { exact: true }).locator("..");
+  await articulation().getByText("Articulation", { exact: true }).click();
+  const attack = () => page.getByRole("spinbutton", { name: "Linear attack duration (ms)" });
+  const release = () => page.getByRole("spinbutton", { name: "Linear release duration (ms)" });
+  const attackEase = () => page.getByRole("combobox", { name: "Linear attack easing" });
+  const releaseEase = () => page.getByRole("combobox", { name: "Linear release easing" });
+  await attack().fill("800");
+  await release().fill("0");
+  await attackEase().selectOption("easeIn");
+  await releaseEase().selectOption("easeOut");
+  await articulation().getByRole("button", { name: "Save articulation" }).click();
+  await page.getByText("Saved articulation for Linear.", { exact: true }).waitFor();
+  await send([0xb0, 40, 25]);
+  const expectLinearTarget = (target) =>
+    outputSocket.then((socket) =>
+      socket.waitForEvent("framereceived", ({ payload }) => {
+        const message = JSON.parse(payload);
+        return (
+          message.type === "parameters" &&
+          message.values.some(([name, value]) => name === "Linear" && value === target)
+        );
+      }),
+    );
+  const reachedHigh = expectLinearTarget(1);
+  await send([0xb0, 40, 127]);
+  await reachedHigh;
+  await advance(400);
+  assert.ok(closeTo((await values(page))[0], 0.4));
+  assert.ok(closeTo((await values(head))[0], 0.4));
+  const reachedLow = expectLinearTarget(0);
+  await send([0xb0, 40, 0]);
+  await reachedLow;
+  assert.equal((await values(page))[0], 0);
+  assert.equal((await values(head))[0], 0);
+
+  await page.reload();
+  await midiReady();
+  await openSystem();
+  await send([0x90, 49, 100]);
+  await scene(page, "Easing diagnostic");
+  await page.getByText("MIDI mappings", { exact: true }).click();
+  await articulation().getByText("Articulation", { exact: true }).click();
+  assert.equal(await attack().inputValue(), "800");
+  assert.equal(await release().inputValue(), "0");
+  assert.equal(await attackEase().inputValue(), "easeIn");
+  assert.equal(await releaseEase().inputValue(), "easeOut");
+  await articulation().getByRole("button", { name: "Use sketch defaults" }).click();
+  assert.equal(await attack().inputValue(), "");
+  assert.equal(await releaseEase().inputValue(), "");
   console.log("MIDI browser smoke passed");
 } finally {
   await browser.close();
