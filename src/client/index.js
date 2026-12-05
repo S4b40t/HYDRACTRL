@@ -14,6 +14,7 @@ import { createPluginHost } from "./core/PluginHost.js";
 import { createSafeStorage } from "./core/Storage.js";
 import { createAudioInputs } from "./core/audioInput.js";
 import { createEditorTabs } from "./core/editorTabs.js";
+import { setupNavigationSettings } from "./core/navigationWindow.js";
 import { notify, notifyError } from "./core/notify.js";
 import { createParameterMappings } from "./core/parameterMappings.js";
 import { runWithRecovery } from "./core/primaryRunner.js";
@@ -840,6 +841,13 @@ async function init() {
       // For the code overlay's scenes and slots indicator
       onChange: (state) => events.emit("slots:changed", state),
     });
+    if (statsPanel) {
+      setupNavigationSettings(
+        statsPanel.slots.section,
+        slotsPanel,
+        Boolean(window.hydractrlDesktop),
+      );
+    }
 
     if (!isMobile) {
       // Initialize MIDI support with the slots panel (desktop only)

@@ -130,8 +130,42 @@ export function createWindowManager({
     }
     mainWindow.on("close", () => persist.flush());
 
+    let navigation = null;
+    mainWindow.webContents.on("did-create-window", (child, { frameName, url }) => {
+      if (frameName !== "HydractrlNavigation" || !["", "about:blank"].includes(url)) return;
+      if (isLive(navigation)) navigation.destroy();
+      navigation = child;
+      child.setMinimumSize(300, 325);
+      child.setMenuBarVisibility(false);
+      child.webContents.on("will-navigate", (event) => event.preventDefault());
+      const restoreOnScreen = () => {
+        const bounds = child.getBounds();
+        const visible = screen
+          .getAllDisplays()
+          .some(
+            ({ workArea }) =>
+              bounds.x + 120 <= workArea.x + workArea.width &&
+              bounds.x + bounds.width - 120 >= workArea.x &&
+              bounds.y >= workArea.y &&
+              bounds.y + 32 <= workArea.y + workArea.height,
+          );
+        if (!visible) {
+          const area = screen.getPrimaryDisplay().workArea;
+          child.setPosition(area.x + 24, area.y + 24);
+        }
+      };
+      screen.on("display-removed", restoreOnScreen);
+      child.once("closed", () => {
+        screen.removeListener("display-removed", restoreOnScreen);
+        if (navigation === child) navigation = null;
+      });
+    });
+
     mainWindow.webContents.on("did-start-navigation", (details) => {
-      if (details?.isMainFrame && !details.isSameDocument) onMainPageChange();
+      if (details?.isMainFrame && !details.isSameDocument) {
+        if (isLive(navigation)) navigation.destroy();
+        onMainPageChange();
+      }
     });
 
     mainWindow.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
@@ -162,6 +196,7 @@ export function createWindowManager({
 
     mainWindow.on("closed", () => {
       mainWindow = null;
+      if (isLive(navigation)) navigation.destroy();
       if (isLive(settingsWindow)) settingsWindow.close();
       onMainClosed();
     });
