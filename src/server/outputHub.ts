@@ -613,7 +613,6 @@ export function createOutputHub({ log = () => {}, link = null }: OutputHubOption
           if (lastOverlay) deliver(client, lastOverlay);
           if (lastEditor) deliver(client, lastEditor);
           if (lastSlots) deliver(client, lastSlots);
-          if (lastAudio) deliver(client, lastAudio);
           if (lastTempo) deliver(client, lastTempo);
           announceOutputs();
         } else {
