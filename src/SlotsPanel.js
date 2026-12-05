@@ -6,6 +6,12 @@ import { createSafeStorage } from "./client/core/Storage.js";
 import { showChoiceDialog } from "./client/core/choiceDialog.js";
 import { notify, notifyError } from "./client/core/notify.js";
 import { normalizeParameterMappings } from "./client/core/parameterMappings.js";
+import {
+  CONFIRM_DELAYS,
+  CONFIRM_DELAY_KEY,
+  DEFAULT_CONFIRM_DELAY,
+  createSceneConfirmation,
+} from "./client/core/sceneConfirmation.js";
 import { trackPointerDrag } from "./utils/Draggable.js";
 import { loadPanelPosition, savePanelPosition } from "./utils/PanelStorage.js";
 
@@ -197,16 +203,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     // Add click handler to switch banks
     dot.addEventListener("click", (e) => {
       e.stopPropagation(); // Prevent drag from activating
-      switchBank(i);
-
-      // Only sync MIDI scene if no device is connected
-      // This prevents conflicts when using a hardware controller
-      if (window.midiManager && window.midiManager.setScene) {
-        const midiConnected = window.midiManager.isConnected && window.midiManager.isConnected();
-        if (!midiConnected) {
-          window.midiManager.setScene(i);
-        }
-      }
+      clickBank(i);
     });
 
     dotsContainer.appendChild(dot);
@@ -349,7 +346,17 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   // Track current bank (0-3) and active slot
   let currentBank = 0; // Default to first bank
   let activeSlotIndex = 0; // Default to first slot
-  let pending = null;
+  let recallTarget = null;
+  let directRecallRevision = 0;
+  const navigationStorage = createSafeStorage();
+  const savedDelay = Number(navigationStorage.get(CONFIRM_DELAY_KEY));
+  let confirmationDelay = CONFIRM_DELAYS.includes(savedDelay) ? savedDelay : DEFAULT_CONFIRM_DELAY;
+  const selection = createSceneConfirmation({
+    getActive: () => recallTarget ?? { bank: currentBank, slot: activeSlotIndex },
+    getDelay: () => confirmationDelay,
+    recall: recallPending,
+    onChange: updateNavigation,
+  });
 
   const getStorageKey = slotStorageKey;
   const parameterStorage = createSlotParameterStorage(createSafeStorage());
@@ -418,46 +425,70 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     slotElements.push(slot);
   }
 
-  function showPending(target) {
-    if (pending?.bank === target?.bank && pending?.slot === target?.slot) return;
-    if (pending) {
-      slotElements[pending.slot].style.outline = "";
-      bankDots[pending.bank].style.outline = "";
-    }
-    pending = target;
+  function updateNavigation() {
+    const pending = selection.getPending();
     pendingIndicator.hidden = !pending;
     pendingIndicator.textContent = pending
-      ? `Pending slot ${pending.slot + 1} · Bank ${pending.bank + 1}`
+      ? `Pending Bank ${pending.bank + 1} · Scene ${pending.slot + 1}`
       : "";
-    if (pending) {
-      const marker =
-        pending.bank === currentBank ? slotElements[pending.slot] : bankDots[pending.bank];
-      marker.style.outline = "2px dashed var(--color-syntax-string)";
-      marker.style.outlineOffset = "-2px";
+    for (const [index, dot] of bankDots.entries()) {
+      dot.classList.toggle("navigation-active", index === currentBank);
+      dot.classList.toggle("navigation-pending", index === pending?.bank);
     }
+    for (const [index, slot] of slotElements.entries()) {
+      slot.classList.toggle(
+        "navigation-pending",
+        pending?.bank === currentBank && index === pending.slot,
+      );
+    }
+    navigationView?.(currentBank, activeSlotIndex, pending);
   }
 
   function setPendingSlot(slot) {
-    showPending({ bank: pending?.bank ?? currentBank, slot });
+    selection.select({
+      bank: selection.getPending()?.bank ?? recallTarget?.bank ?? currentBank,
+      slot,
+    });
   }
 
   function setPendingBank(bank) {
-    showPending({ bank, slot: pending?.slot ?? activeSlotIndex });
+    selection.select({
+      bank,
+      slot: selection.getPending()?.slot ?? recallTarget?.slot ?? activeSlotIndex,
+    });
   }
 
   function cyclePendingBank(direction) {
-    setPendingBank(((pending?.bank ?? currentBank) + direction + 4) % 4);
+    const bank = selection.getPending()?.bank ?? recallTarget?.bank ?? currentBank;
+    setPendingBank((bank + direction + 4) % 4);
   }
 
-  function confirmPendingSlot() {
-    if (!pending) return;
-    const { bank, slot } = pending;
-    if (!localStorage.getItem(getStorageKey(bank, slot))) {
-      notifyError(`Bank ${bank + 1}, slot ${slot + 1} is empty`);
-      return;
+  async function recallPending(target) {
+    const { bank, slot } = target;
+    const revision = directRecallRevision;
+    recallTarget = target;
+    try {
+      const code = localStorage.getItem(getStorageKey(bank, slot));
+      if (!code) {
+        notifyError(`Bank ${bank + 1}, scene ${slot + 1} is empty`);
+        return;
+      }
+      if (!(await loadSlot(slot, true, bank)) || revision !== directRecallRevision) return;
+      if (bank !== currentBank) showBank(bank);
+      markActiveSlot(slot);
+      updateBankDots();
+    } catch (error) {
+      console.error("Could not recall scene:", error);
+      notifyError("Could not recall the selected scene");
+    } finally {
+      recallTarget = null;
     }
-    if (bank === currentBank) setActiveSlot(slot);
-    else switchBank(bank, slot);
+  }
+
+  function clickBank(bank) {
+    switchBank(bank);
+    const midi = window.midiManager;
+    if (midi?.setScene && !midi.isConnected?.()) midi.setScene(bank);
   }
 
   // Function to cycle to next/previous bank
@@ -528,24 +559,21 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   // Function to switch bank, landing on `slot` (the first one unless told)
   function switchBank(bankIndex, slot = 0) {
+    selection.clear();
     if (bankIndex === currentBank) return;
-    showPending(null);
-
-    // Save current bank index
-    currentBank = bankIndex;
-
-    // Update bank indicator in title
-    title.textContent = `SCENE ${bankIndex + 1}`;
-
-    loadAllSlotsForCurrentBank();
+    showBank(bankIndex);
     const loading = setActiveSlot(slot);
     updateBankDots();
     return loading;
   }
 
-  // Function to update active slot styling
-  async function setActiveSlot(index, loadContent = true) {
-    showPending(null);
+  function showBank(bank) {
+    currentBank = bank;
+    title.textContent = `SCENE ${bank + 1}`;
+    loadAllSlotsForCurrentBank();
+  }
+
+  function markActiveSlot(index) {
     // Remove active styling from previous active slot but preserve content indication
     const prevStorageKey = getStorageKey(currentBank, activeSlotIndex);
     const prevHasCode = localStorage.getItem(prevStorageKey);
@@ -564,10 +592,19 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
     // Update active slot index
     activeSlotIndex = index;
-    notifyChange();
 
     // Add active styling to new active slot
     slotElements[activeSlotIndex].style.border = "2px solid var(--color-perf-medium)";
+    notifyChange();
+    updateNavigation();
+  }
+
+  async function setActiveSlot(index, loadContent = true) {
+    if (loadContent) {
+      directRecallRevision++;
+      selection.clear();
+    }
+    markActiveSlot(index);
 
     // Load code from storage if requested
     if (loadContent) {
@@ -641,12 +678,12 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   // Function to load code from slot
-  async function loadSlot(index, runCodeAfterLoad = true) {
-    const storageKey = getStorageKey(currentBank, index);
+  async function loadSlot(index, runCodeAfterLoad = true, bank = currentBank) {
+    const storageKey = getStorageKey(bank, index);
     const savedCode = localStorage.getItem(storageKey);
 
     if (savedCode) {
-      editorSlot = { bank: currentBank, slot: index };
+      editorSlot = { bank, slot: index };
       // The editor shows the Sketch tab with the slot's code; the setup
       // code stays as it is
       editor.dispatch({
@@ -660,7 +697,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
       // Run the code if requested
       if (runCodeAfterLoad) {
-        await runCode(editor, hydra, editorSlot);
+        return (await runCode(editor, hydra, editorSlot)) !== false;
       }
 
       return true;
@@ -997,6 +1034,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       panel.style.top = windowHeight - minVisiblePart + "px";
     }
   });
+
+  let navigationView = null;
 
   // Load all saved slots. When the app was opened with a sketch in the URL
   // (#sketch=...), keep the editor content instead of loading slot 0 into it.
@@ -1419,8 +1458,21 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     setPendingSlot,
     setPendingBank,
     cyclePendingBank,
-    confirmPendingSlot,
-    clearPending: () => showPending(null),
+    confirmPendingSlot: selection.confirm,
+    clearPending: selection.clear,
+    getConfirmationDelay: () => confirmationDelay,
+    setConfirmationDelay(seconds) {
+      if (!CONFIRM_DELAYS.includes(seconds) || seconds === confirmationDelay) return true;
+      if (!navigationStorage.set(CONFIRM_DELAY_KEY, seconds)) return false;
+      confirmationDelay = seconds;
+      selection.restart();
+      return true;
+    },
+    setNavigationView(view) {
+      navigationView = view;
+      updateNavigation();
+    },
+    clickBank,
     setActiveSlot,
     clearAllSlots,
     switchBank,
