@@ -96,6 +96,7 @@ if (media) {
 const port = Number.parseInt(process.env.PORT || "", 10) || 3000;
 const hostname = process.env.HOST?.trim() || undefined;
 const listenOptions = hostname ? { port, hostname } : port;
+const instanceId = process.env.HYDRACTRL_INSTANCE_ID;
 
 // Create Elysia server
 const app = new Elysia()
@@ -109,6 +110,7 @@ const app = new Elysia()
     outputSync: true,
     link: link.status().available,
     version: VERSION,
+    instanceId,
   }))
   .ws("/ws/output", {
     open(ws) {
