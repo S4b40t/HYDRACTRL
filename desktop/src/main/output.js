@@ -266,7 +266,7 @@ export function createOutputManager({
         frameRate: settings.frameRate,
         includeAlpha: settings.includeAlpha,
         // The output that runs the interface's sketches itself
-        rendererUrl: `${url}/output?primary`,
+        rendererUrl: `${url}/output?primary${settings.includeAlpha ? "&alpha" : ""}`,
         // The output window shows the frames instead, without the bridge's text on top
         preview: { enabled: false },
         webPreferences: { backgroundThrottling: false },
