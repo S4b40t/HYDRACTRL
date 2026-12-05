@@ -11,6 +11,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { monokai } from "@uiw/codemirror-theme-monokai";
 import { solarizedDark } from "@uiw/codemirror-theme-solarized";
+import { editorDelimiters } from "./editorDelimiters.js";
 import { insertLines } from "./editorInsert.js";
 import { lightEditorTheme, popEditorTheme } from "./editorThemes.js";
 import { hydraCallHelp, hydraCompletionSource, otherTab } from "./hydraCompletion.js";
@@ -205,6 +206,7 @@ export function createCodeMirrorEditor(container, initialCode = "") {
       tabHistory.extension,
       keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
       languageCompartment.of(javascript()),
+      editorDelimiters,
       hydraTheme, // Base editor styling
       themeCompartment.of(getCurrentTheme()), // Theme-specific syntax coloring
       EditorView.lineWrapping,
