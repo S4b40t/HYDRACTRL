@@ -104,7 +104,7 @@ try {
     await send([0xb0, 21, slot * 8]);
     assert.equal(
       await page.locator(".pending-slot-indicator").textContent(),
-      `Pending slot ${slot + 1} · Bank 1`,
+      slot === 0 ? "" : `Pending Bank 1 · Scene ${slot + 1}`,
     );
   }
   await page.evaluate(() => {
@@ -117,7 +117,7 @@ try {
   await send([0x80, 100, 0]);
   assert.equal(
     await page.locator(".pending-slot-indicator").textContent(),
-    "Pending slot 16 · Bank 2",
+    "Pending Bank 2 · Scene 16",
   );
   assert.equal(await page.evaluate(() => window.midiRuns), initialRuns);
   assert.equal(await head.evaluate(() => window.midiRuns), initialOutputRuns);
@@ -155,6 +155,8 @@ try {
   await page.waitForFunction(() =>
     document.querySelector(".error-notification")?.textContent.includes("smoke runtime failure"),
   );
+  await page.locator(".pending-slot-indicator").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => window.slotsPanel.getActiveSlotIndex()), 15);
   assert.equal(await page.evaluate(() => window.midiValue()), newValue);
   assert.equal(await head.evaluate(() => window.midiValue()), newValue);
   assert.equal(await head.evaluate(() => window.midiRuns), initialOutputRuns + 1);

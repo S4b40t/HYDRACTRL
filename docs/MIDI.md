@@ -13,7 +13,7 @@ to use an available device, or explicitly select the replacement input.
 | Control | MIDI mappings row | What to do |
 | --- | --- | --- |
 | Rotary knob | Pending slot | Click **Learn** and turn the knob. Use absolute CC with a 0–127 range. |
-| Lower-right button | Confirm pending slot | Click **Learn**, press the button, and release it. |
+| Optional button | Confirm pending slot | Click **Learn**, press the button, and release it for immediate recall. |
 | Two buttons | Previous pending bank and Next pending bank | Learn each button separately. |
 | Optional knob | Pending bank (selector) | Learn an absolute CC to select one of the four banks directly. |
 | Other knobs or faders | Sketch parameters | Learn them after saving and running a sketch with parameter declarations. |
@@ -25,14 +25,15 @@ use the default momentary mode. For a latching button that sends 0 and 127 on
 alternate presses, select **Use toggle** on its mapping row. Buttons that send
 Note On and Note Off can be learned too.
 
-The selector divides the dial into 16 equal ranges. The slots panel shows the
-pending slot and bank numerically, with a dashed outline on the pending slot
-in the current bank or on the pending bank dot for another bank. Previous and
-next wrap across the four banks and retain the pending slot number. If you
-browse banks before moving the selector, browsing starts from the active slot
-number. Confirm recalls the pending sketch and clears the pending selection.
-Confirming an empty slot leaves the current sketch playing. Pending markers
-are interface-only.
+The selector divides the dial into 16 equal ranges. The slots panel uses yellow
+for the active destination and green for the pending destination. Previous and
+next wrap across four banks and retain the pending slot number. Bank browsing
+starts from the active slot number. The app recalls the final destination
+after the selectors settle. Under **System → Slots**, set **Bank/Scene
+Confirmation Delay** to 1, 2 (default), or 3 seconds. The optional Confirm
+binding recalls immediately. An empty destination leaves the current sketch
+playing. Desktop users can open **Detach Bank/Scene Navigation** in the same
+settings section and close that window to restore the main panel.
 
 Clicking a slot, using a keyboard shortcut, or recalling a slot from a legacy
 MIDI Note On still recalls it immediately. Generic Note On retains its
