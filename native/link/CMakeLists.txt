@@ -28,3 +28,17 @@ if(MSVC)
   # One file to ship: no dependency on the Visual C++ runtime being installed
   set_property(TARGET abl_link PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 endif()
+
+# Optional independent Link endpoint for testing the app's session sync.
+option(HYDRACTRL_LINK_TEST_PEER "Build the standalone Link Test Peer" OFF)
+if(HYDRACTRL_LINK_TEST_PEER)
+  add_executable(LinkTestPeer WIN32 testPeer.cpp)
+  target_link_libraries(LinkTestPeer PRIVATE Ableton::Link)
+  link_pin_win32_winnt(LinkTestPeer)
+  if(WIN32)
+    target_link_libraries(LinkTestPeer PRIVATE iphlpapi ws2_32 mswsock user32 gdi32)
+  endif()
+  if(MSVC)
+    set_property(TARGET LinkTestPeer PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  endif()
+endif()

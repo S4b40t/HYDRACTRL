@@ -47,3 +47,40 @@ Ableton Link is © Ableton AG, licensed under the GNU GPL v2 or later (see
 `LICENSE.md` in its sources). The desktop app ships it under those terms,
 alongside HYDRACTRL's own AGPL v3, with that license next to the library
 (`ableton-link-LICENSE.md`).
+
+## Optional standalone Link Test Peer
+
+Use the peer to exercise HYDRACTRL's Link synchronization on a computer
+without Ableton Live. It joins as a separate endpoint so it can check
+discovery and cross-application tempo synchronization instead of echoing
+changes made in HYDRACTRL's own BPM widget.
+
+After `bun run build:link` fetches the pinned SDK, build the optional peer
+against that same checkout:
+
+```bash
+cmake -S native/link -B native/link/out/peer-build \
+  -DLINK_SOURCE_DIR="$PWD/native/link/src/Link-4.1.1" \
+  -DHYDRACTRL_LINK_TEST_PEER=ON
+cmake --build native/link/out/peer-build --config Release --target LinkTestPeer
+```
+
+On Windows, launch the resulting `LinkTestPeer.exe`; generated Visual Studio
+projects put it under `Release`. Open the HYDRACTRL BPM widget, enable
+**LINK**, and wait for each app to report the other. In the peer, set a BPM
+between 40 and 300, or tap along to music. Confirm the BPM follows in both
+directions. **Align Beat** explicitly moves beat 1 of the shared four-beat
+grid without changing the BPM. Run this with only test peers connected,
+as alignment intentionally affects all participants in the session.
+Disconnect from the test session when done. The peer does not listen to audio.
+
+On non-Windows platforms the same peer is available with `--pipe` for test
+automation. Its commands include `bpm 137.5`, `tap 1000000` (a monotonic
+timestamp in microseconds), `align`, `sample-sync`, `disconnect`, and
+`quit`. Run the standalone control smoke with the built binary:
+
+```bash
+python3 native/link/test-peer-smoke.py native/link/out/peer-build/LinkTestPeer
+```
+
+This optional target is not part of the app package or normal Link build.
