@@ -80,6 +80,97 @@ export async function runLinkSmoke({
       "Link follows the peer's tempo",
       Boolean(await until(async () => Math.abs((await diagnostics())?.anchor.bpm - 140) < 0.01)),
     );
+    const follows = async (bpm) =>
+      Boolean(await until(async () => Math.abs((await diagnostics())?.anchor.bpm - bpm) < 0.001));
+    const manual = await command("bpm 137.53");
+    check("Decimal BPM reaches the real Link receiver", manual.accepted && (await follows(137.53)));
+    const invalid = [];
+    for (const input of ["", "39.9", "300.01", "NaN", "1e2", "137.5oops", "137..5"]) {
+      invalid.push(await command(`bpm ${input}`));
+    }
+    check(
+      "Invalid BPM leaves the session tempo unchanged",
+      invalid.every((sample) => !sample.accepted && Math.abs(sample.bpm - 137.53) < 0.001) &&
+        (await follows(137.53)),
+    );
+
+    let tapTime = 0;
+    const tap = (elapsedUs = 0) => {
+      tapTime += elapsedUs;
+      return command(`tap ${tapTime}`);
+    };
+    const first = await tap();
+    const second = await tap(510000);
+    const bounce = await command("tap 520000");
+    const third = await tap(490000);
+    check(
+      "Tap estimates start after three valid taps and ignore a bounce",
+      first.accepted &&
+        first.taps === 1 &&
+        first.tapBpm === null &&
+        second.accepted &&
+        second.taps === 2 &&
+        second.tapBpm === null &&
+        !bounce.accepted &&
+        bounce.taps === 2 &&
+        third.accepted &&
+        third.tapBpm === 120 &&
+        (await follows(120)),
+    );
+    for (const interval of [700000, 490000, 510000, 500000, 510000, 490000]) {
+      await tap(interval);
+    }
+    const stable = await tap(500000);
+    check(
+      "Recent jitter averages to 120 BPM after the older interval rolls out",
+      stable.taps === 7 && stable.tapBpm === 120 && (await follows(120)),
+    );
+    const interrupted = await tap(1600000);
+    const afterPause = await tap(500000);
+    const preset = await command("140");
+    const afterPreset = await tap(500000);
+    check(
+      "Tap history resets after inactivity and a manual preset",
+      interrupted.taps === 1 &&
+        interrupted.tapBpm === null &&
+        afterPause.taps === 2 &&
+        afterPause.tapBpm === null &&
+        Math.abs(preset.bpm - 140) < 0.001 &&
+        afterPreset.taps === 1 &&
+        afterPreset.tapBpm === null,
+    );
+    check("Link follows the restored preset", await follows(140));
+
+    // Align well away from beat one so a successful epoch change cannot be a natural boundary.
+    const alignSharedGrid = async () => {
+      const prior = await until(async () => {
+        const sample = await command("sample-sync");
+        return sample.phase > 0.7 && sample.phase < 1.4 && (await diagnostics());
+      }, 6000);
+      if (!prior) return false;
+      const aligned = await command("align");
+      const fromDownbeat = (phase) => Math.min(phase, 4 - phase);
+      if (!aligned.accepted || fromDownbeat(aligned.phase) > 0.12) return false;
+      return Boolean(
+        await until(async () => {
+          const before = await command("sample-sync");
+          const receiver = await diagnostics();
+          const after = await command("sample-sync");
+          const phaseDistance = Math.abs(receiver.phase - (before.phase + after.phase) / 2);
+          return (
+            receiver.anchor.epoch > prior.anchor.epoch &&
+            receiver.phase < 3.5 &&
+            before.phase <= after.phase &&
+            Math.min(phaseDistance, 4 - phaseDistance) < 0.3 &&
+            Math.abs(receiver.anchor.bpm - 140) < 0.001
+          );
+        }, 6000),
+      );
+    };
+    check(
+      "Align Beat repeatedly regrids the real receiver without changing BPM",
+      (await alignSharedGrid()) && (await alignSharedGrid()),
+    );
     if (!noGpu) {
       check(
         "editor receives timestamped Link timing",
@@ -161,6 +252,11 @@ export async function runLinkSmoke({
     check(
       "peer reconnect restores synchronization",
       Boolean(await until(async () => (await diagnostics())?.state === "synced")),
+    );
+    const afterReconnect = await tap(500000);
+    check(
+      "Disconnect clears tap history",
+      afterReconnect.taps === 1 && afterReconnect.tapBpm === null,
     );
     if (pid && linkHelperPid(logPath) === pid) process.kill(pid);
     check(
