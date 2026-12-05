@@ -105,7 +105,9 @@ async function init() {
 
     let socket = null;
     let hasRunSketch = false;
-    const primary = new URLSearchParams(window.location.search).has("primary");
+    const options = new URLSearchParams(window.location.search);
+    const primary = options.has("primary");
+    if (primary && options.has("alpha")) document.documentElement.classList.add("output-alpha");
     const primaryRunner = primary ? createPrimaryRunner({ hydra }) : null;
 
     // Part of the page, so the frames the desktop app shares carry it
