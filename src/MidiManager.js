@@ -2,13 +2,48 @@
  * MIDI Manager
  * A simple manager for MIDI input devices with special support for Korg nanoPAD2
  */
-// Module-level variables for MIDI state
-let isNanoPad = false;
-let midiAccess = null;
-let activeDevice = null;
-let isConnected = false;
-let xyPadPanel = null;
-const xyPadValues = { x: 0, y: 0 };
+import { createSafeStorage } from "./client/core/Storage.js";
+import {
+  NAVIGATION_ACTIONS,
+  controlKey,
+  createNavigationControls,
+  isContinuousAction,
+  normalizeControl,
+  normalizeNavigationProfile,
+  readMidiControl,
+} from "./client/core/midiControls.js";
+
+const PREFERENCE_KEY = "hydractrl-midi-preferences";
+const PROFILE_PREFIX = "hydractrl-midi-profile:";
+
+function profileKey(device) {
+  return PROFILE_PREFIX + device.id;
+}
+
+function deviceIdentity(device) {
+  const name = device.name?.trim().toLowerCase();
+  const manufacturer = device.manufacturer?.trim().toLowerCase();
+  return name && manufacturer ? JSON.stringify([manufacturer, name]) : null;
+}
+
+export function findMidiInput(inputs, preference, allowChangedId = false) {
+  const exact = inputs.find(({ id }) => id === preference.id);
+  if (exact || !allowChangedId || !preference.identity) return exact;
+  const matches = inputs.filter((input) => deviceIdentity(input) === preference.identity);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function readPreference(storage) {
+  const raw = storage.get(PREFERENCE_KEY);
+  if (!raw) return { id: null };
+  if (!raw.startsWith("{")) return { id: raw };
+  try {
+    const record = JSON.parse(raw);
+    return typeof record.id === "string" ? record : { id: null };
+  } catch {
+    return { id: null };
+  }
+}
 
 /**
  * The scene a pad's note belongs to: the current scene when its mapping has
@@ -26,7 +61,69 @@ export function sceneForNote(mapping, currentScene, note) {
   return -1;
 }
 
-export function createMidiManager(slotsPanel) {
+export function createMidiManager(slotsPanel, { storage = createSafeStorage(), parameters } = {}) {
+  let isNanoPad = false;
+  let midiAccess = null;
+  let activeDevice = null;
+  let isConnected = false;
+  let xyPadPanel = null;
+  const xyPadValues = { x: 0, y: 0 };
+  let preference = readPreference(storage);
+  let navigation = {};
+  let controlLearn = null;
+  let accessStatus = "Initializing…";
+  let statusTimer;
+  const navigationControls = createNavigationControls(slotsPanel);
+  const suppressed = new Set();
+
+  function refresh() {
+    window.updateMidiDeviceList?.();
+  }
+
+  function reservedControl(control) {
+    if (!isNanoPad) return false;
+    if (control.type === "cc") return [1, 2, 16].includes(control.number);
+    return sceneForNote(midiMapping, currentScene, control.number) !== -1;
+  }
+
+  function assignNavigation(action, control) {
+    if (!activeDevice) return "Select a MIDI input first.";
+    if (!Object.hasOwn(NAVIGATION_ACTIONS, action)) return "Unknown MIDI action.";
+    const binding = normalizeControl(control, isContinuousAction(action));
+    if (control && !binding) return "Use a MIDI CC for this selector.";
+    if (binding && reservedControl(binding)) return "This control is reserved for the nanoPAD2.";
+    const conflict =
+      binding &&
+      Object.keys(navigation).find(
+        (other) => other !== action && controlKey(navigation[other]) === controlKey(binding),
+      );
+    if (conflict) return `Already assigned to ${NAVIGATION_ACTIONS[conflict]}.`;
+    if (binding && parameters?.isMapped(binding)) {
+      return "Already assigned to a parameter in the running sketch.";
+    }
+    const next = { ...navigation };
+    if (binding) next[action] = binding;
+    else delete next[action];
+    if (!storage.setJSON(profileKey(activeDevice), next)) return "Could not save the profile.";
+    navigation = next;
+    navigationControls.reset();
+    if (binding?.mode === "toggle") {
+      // The learned high value came from a previous physical toggle press.
+      if (suppressed.delete(controlKey(binding))) {
+        navigationControls.buttonPressed(binding, { ...binding, value: 127 });
+      }
+    }
+    return null;
+  }
+
+  function parameterConflict(binding) {
+    if (reservedControl(binding)) return "Reserved for the nanoPAD2.";
+    const action = Object.keys(navigation).find(
+      (name) => controlKey(navigation[name]) === controlKey(binding),
+    );
+    return action ? `Reserved for ${NAVIGATION_ACTIONS[action]}.` : null;
+  }
+
   // Initialize global XY pad values
   window.nanoX = 0.5;
   window.nanoY = 0.5;
@@ -58,12 +155,9 @@ export function createMidiManager(slotsPanel) {
     midiStatus.style.display = "block";
     midiStatus.style.opacity = "1";
 
-    // Auto hide after 5 seconds
-    setTimeout(() => {
-      midiStatus.style.opacity = "0";
-      setTimeout(() => {
-        midiStatus.style.display = "none";
-      }, 500);
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => {
+      midiStatus.style.display = "none";
     }, 5000);
   }
 
@@ -75,13 +169,10 @@ export function createMidiManager(slotsPanel) {
       return false;
     }
 
-    navigator.requestMIDIAccess({ sysex: true }).then(onMIDISuccess, onMIDIFailure);
-
-    console.log(
-      "MIDI Debug Info: If your scene buttons aren't recognized, " +
-        "press them and check the console log to see their MIDI messages. " +
-        "Then you can add them to the supported patterns.",
-    );
+    navigator
+      .requestMIDIAccess({ sysex: true })
+      .catch(() => navigator.requestMIDIAccess())
+      .then(onMIDISuccess, onMIDIFailure);
 
     return true;
   }
@@ -93,68 +184,95 @@ export function createMidiManager(slotsPanel) {
     // Listen for connect/disconnect events
     midiAccess.onstatechange = onStateChange;
 
-    // Check if any MIDI inputs exist
-    if (midiAccess.inputs.size === 0) {
-      showMidiStatus("No MIDI devices found. Please connect one.");
-      return;
-    }
-
-    // Find the first available input device (default behavior)
-    connectToFirstAvailableDevice();
+    updateConnection(true);
   }
 
-  // Connect to the first available MIDI device
-  function connectToFirstAvailableDevice() {
-    for (const entry of midiAccess.inputs) {
-      const input = entry[1];
-      connectToDevice(input);
-      break;
-    }
+  function availableDevices() {
+    return [...(midiAccess?.inputs.values() ?? [])].filter(
+      (input) => input.state !== "disconnected",
+    );
   }
 
-  // Connect to a specific MIDI device
-  async function connectToDevice(device) {
-    // Close any existing connection
-    if (activeDevice) {
-      activeDevice.onmidimessage = null;
+  function saveDevice(device, inputs, migrate = false) {
+    if (migrate && !storage.get(profileKey(device))) {
+      const previous = storage.get(profileKey(preference));
+      if (previous && !storage.set(profileKey(device), previous)) return false;
     }
-
-    activeDevice = device;
-    activeDevice.onmidimessage = onMIDIMessage;
-    isConnected = true;
-
-    // Check if it's a nanoPAD or similar
-    isNanoPad = device.name.toLowerCase().includes("nanopad");
-    showMidiStatus(`Connected to ${device.name}`, false);
-
-    console.log(`MIDI connected: ${activeDevice.name}`);
+    const identity = deviceIdentity(device);
+    const unambiguous =
+      identity && inputs.filter((input) => deviceIdentity(input) === identity).length === 1;
+    const next = { id: device.id, identity: unambiguous ? identity : null };
+    if (!storage.setJSON(PREFERENCE_KEY, next)) return false;
+    preference = next;
+    return true;
   }
 
-  // Handle MIDI connection/disconnection
-  function onStateChange(event) {
-    // Check if a device was connected
-    if (event.port.state === "connected" && event.port.type === "input") {
-      if (!isConnected) {
-        connectToDevice(event.port);
+  function selectDevice(id) {
+    const inputs = availableDevices();
+    if (id === null) {
+      if (!storage.remove(PREFERENCE_KEY)) return false;
+      preference = { id: null };
+    } else {
+      const device = inputs.find((input) => input.id === id);
+      if (!device) return false;
+      const replacement =
+        preference.id !== id && findMidiInput(inputs, preference, true) === device;
+      if (!saveDevice(device, inputs, replacement)) return false;
+    }
+    updateConnection();
+    return true;
+  }
+
+  function updateConnection(restore = false) {
+    const inputs = availableDevices();
+    let device = preference.id
+      ? findMidiInput(inputs, preference, restore)
+      : (inputs.find((input) => input === activeDevice) ?? inputs[0]);
+    if (device && preference.id && restore) {
+      if (device.id !== preference.id) {
+        if (!saveDevice(device, inputs, true)) device = undefined;
+      } else if (preference.identity === undefined) {
+        saveDevice(device, inputs);
       }
-      showMidiStatus(`Connected: ${event.port.name}`);
     }
-
-    // Check if the active device was disconnected
-    if (event.port.state === "disconnected" && activeDevice && event.port.id === activeDevice.id) {
-      isConnected = false;
-      activeDevice = null;
-      showMidiStatus("MIDI device disconnected");
-
-      // Try to connect to another device if available
-      connectToFirstAvailableDevice();
+    if ((device ?? null) !== activeDevice) {
+      if (activeDevice) activeDevice.onmidimessage = null;
+      activeDevice = device ?? null;
+      isConnected = Boolean(device);
+      isNanoPad = device?.name?.toLowerCase().includes("nanopad") ?? false;
+      currentScene = slotsPanel?.getBank?.() ?? 0;
+      navigation = device ? normalizeNavigationProfile(storage.getJSON(profileKey(device))) : {};
+      navigationControls.reset();
+      parameters?.resetPickup();
+      suppressed.clear();
+      controlLearn = null;
+      isLearning = false;
+      learnCallback = null;
+      slotsPanel?.clearPending?.();
+      if (device) {
+        device.onmidimessage = (message) => {
+          if (activeDevice === device && device.state !== "disconnected") onMIDIMessage(message);
+        };
+      }
     }
+    accessStatus = device
+      ? device.name || "Unknown device"
+      : preference.id
+        ? "Selected input unavailable"
+        : "No devices found";
+    refresh();
+  }
+
+  function onStateChange(event) {
+    if (event.port.type === "input") updateConnection();
   }
 
   // Handle MIDI failure
   function onMIDIFailure(error) {
     console.error("MIDI access failed:", error);
+    accessStatus = "Access failed. Check permissions.";
     showMidiStatus("MIDI access failed. Check permissions.", true);
+    refresh();
   }
 
   // Track the current scene on the nanoPAD
@@ -169,9 +287,35 @@ export function createMidiManager(slotsPanel) {
   // Handle MIDI messages
   function onMIDIMessage(message) {
     const data = message.data;
-    const cmd = data[0] & 0xf0; // Command byte (top 4 bits)
-    const channel = data[0] & 0x0f; // Channel (bottom 4 bits)
-
+    if (!data?.length) return;
+    const cmd = data[0] & 0xf0;
+    const channel = data[0] & 0x0f;
+    const control = readMidiControl(data);
+    if (!control && [0x80, 0x90, 0xb0].includes(cmd)) return;
+    if (control) {
+      const key = controlKey(control);
+      if (suppressed.has(key)) {
+        if (control.value < (control.type === "cc" ? 64 : 1)) suppressed.delete(key);
+        return;
+      }
+      if (controlLearn) {
+        const { continuous, callback } = controlLearn;
+        if (continuous ? control.type === "cc" : control.value > 0) {
+          controlLearn = null;
+          if (!continuous) suppressed.add(key);
+          callback(normalizeControl(control));
+        }
+        return;
+      }
+      if (!isLearning && !reservedControl(control)) {
+        const action = Object.keys(navigation).find((name) => controlKey(navigation[name]) === key);
+        if (action) {
+          navigationControls.dispatch(action, navigation[action], control);
+          return;
+        }
+        if (parameters?.dispatch(control)) return;
+      }
+    }
     // Special guard for XY pad - block high frequency CC messages
     if (cmd === 0xb0) {
       // Control Change
@@ -247,7 +391,7 @@ export function createMidiManager(slotsPanel) {
     }
 
     // Special case for SysEx messages (240 = 0xF0)
-    if (data[0] === 240) {
+    if (isNanoPad && data[0] === 240) {
       // Check for nanoPAD2 scene change SysEx messages
       // Pattern: [240, 66, 64, 0, 1, 18, 0, 95, 79, sceneNumber, 247]
       if (data[1] === 66 && data[2] === 64 && data[8] === 79) {
@@ -290,6 +434,7 @@ export function createMidiManager(slotsPanel) {
         // If in learn mode, call the learn callback
         if (isLearning && learnCallback) {
           isLearning = false;
+          suppressed.add(controlKey(control));
           learnCallback(note);
           learnCallback = null;
           return;
@@ -483,7 +628,19 @@ export function createMidiManager(slotsPanel) {
         const parsed = JSON.parse(savedMapping);
         // Validate the mapping structure
         if (Array.isArray(parsed) && parsed.length === 4) {
-          return parsed;
+          return parsed.map((bank, index) =>
+            Array.isArray(bank)
+              ? bank.filter(
+                  (entry) =>
+                    Number.isInteger(entry?.note) &&
+                    entry.note >= 0 &&
+                    entry.note <= 127 &&
+                    Number.isInteger(entry.slot) &&
+                    entry.slot >= 0 &&
+                    entry.slot <= 15,
+                )
+              : structuredClone(defaultMidiMapping[index]),
+          );
         }
       }
     } catch (error) {
@@ -531,7 +688,8 @@ export function createMidiManager(slotsPanel) {
     }
 
     console.debug(`MIDI note ${note} maps to slot ${mapping.slot}`);
-    slotsPanel.setActiveSlot(mapping.slot);
+    if (slotsPanel.getBank?.() === scene) slotsPanel.setActiveSlot(mapping.slot);
+    else slotsPanel.switchBank(scene, mapping.slot);
   }
 
   // Handle generic MIDI notes for other controllers
@@ -566,28 +724,49 @@ export function createMidiManager(slotsPanel) {
       }
       return false;
     },
-    // Allow manual connection to a specific device by index
+    getAccessStatus: () => accessStatus,
+    getPreferredId: () => preference.id,
+    selectDevice,
     connectToDeviceByIndex: (index) => {
-      if (!midiAccess) return false;
-
-      const inputs = Array.from(midiAccess.inputs.values());
-      if (index >= 0 && index < inputs.length) {
-        connectToDevice(inputs[index]);
-        return true;
-      }
-
-      return false;
+      const input = availableDevices()[index];
+      return input ? selectDevice(input.id) : false;
     },
-    // List available devices
-    listDevices: () => {
-      if (!midiAccess) return [];
-
-      return Array.from(midiAccess.inputs.values()).map((input) => ({
+    listDevices: () =>
+      availableDevices().map((input) => ({
         id: input.id,
         name: input.name,
         manufacturer: input.manufacturer,
-        isActive: activeDevice && input.id === activeDevice.id,
-      }));
+        isActive: activeDevice === input,
+      })),
+    getNavigation: () => structuredClone(navigation),
+    getParameterMappings: () =>
+      parameters?.rows().map((row) => ({
+        ...row,
+        conflict: row.binding && parameterConflict(row.binding),
+      })) ?? [],
+    getParameterSlot: () => parameters?.getSlot(),
+    assignParameter: (name, binding) => {
+      if (!activeDevice || !parameters) return "Select a MIDI input first.";
+      return (binding && parameterConflict(binding)) || parameters.assign(name, binding);
+    },
+
+    assignNavigation,
+    resetNavigation: () => {
+      if (!activeDevice || !storage.remove(profileKey(activeDevice))) return false;
+      navigation = {};
+      navigationControls.reset();
+      slotsPanel?.clearPending?.();
+      return true;
+    },
+    learnControl: (continuous, callback) => {
+      if (!activeDevice) return false;
+      isLearning = false;
+      learnCallback = null;
+      controlLearn = { continuous, callback };
+      return true;
+    },
+    cancelControlLearn: () => {
+      controlLearn = null;
     },
     // Get the current MIDI mapping for reference
     getMidiMapping: () => {
@@ -654,6 +833,7 @@ export function createMidiManager(slotsPanel) {
 
     // Start MIDI learn mode
     startLearnMode: (callback) => {
+      controlLearn = null;
       isLearning = true;
       learnCallback = callback;
       showMidiStatus("Press a pad to map it...", false);
