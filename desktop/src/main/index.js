@@ -55,7 +55,7 @@ import {
   validateSettings,
 } from "./settings.js";
 import { createWindowStateStore } from "./windowState.js";
-import { createWindowManager } from "./windows.js";
+import { createWindowManager, settingsPageUrl } from "./windows.js";
 import {
   WINDOWS_GRAPHICS_SETTINGS,
   activeGraphicsRenderer,
@@ -163,14 +163,17 @@ function main(portable) {
       sender !== settings.webContents ||
       !frame ||
       frame !== sender.mainFrame ||
-      frame.url.split("#")[0] !== settingsUrl
+      ![settingsUrl, settingsPageUrl(serverManager?.getState().url)].includes(
+        frame.url.split("#")[0],
+      )
     ) {
-      throw new Error("Graphics preferences are only available in Windows Output Settings.");
+      throw new Error("Graphics preferences are only available in HYDRACTRL Settings on Windows.");
     }
   }
 
   const security = createSecurityPolicy({
     getServerUrl: () => serverManager?.getState().url ?? null,
+    settingsPopup: (contents, url) => windows?.settingsPopup(contents, url),
     shell,
     desktopCapturer,
     log,
@@ -548,6 +551,9 @@ function main(portable) {
           },
           openSettings: (section) => {
             windows.openSettings(typeof section === "string" ? section : undefined);
+          },
+          settingsReady() {
+            return windows.settingsReady(this.sender, this.frame);
           },
           openLogs,
           openExternal: (url) => openExternal(String(url)),

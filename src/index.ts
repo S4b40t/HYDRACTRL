@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Elysia } from "elysia";
+import settingsStyle from "../desktop/src/renderer/settings.css" with { type: "text" };
+import settingsHtml from "../desktop/src/renderer/settings.html" with { type: "text" };
+import settingsScript from "../desktop/src/renderer/settings.js" with { type: "text" };
+import sharedStyle from "../desktop/src/renderer/shared.css" with { type: "text" };
 import { VERSION } from "./project.js";
 import { createMediaFolder, readLines } from "./server/mediaFolder";
 import { createOutputHub } from "./server/outputHub";
@@ -77,6 +81,30 @@ const instanceId = process.env.HYDRACTRL_INSTANCE_ID;
 const app = new Elysia()
   .get("/", () => html(appHtml))
   .get("/app", () => html(appHtml))
+  .get("/preferences/settings.html", () =>
+    html(settingsHtml.replace('src="assets/logo.png"', 'src="/assets/img/hydractrl-logo-bw.png"')),
+  )
+  .get(
+    "/preferences/settings.js",
+    () =>
+      new Response(settingsScript, {
+        headers: { "Content-Type": "application/javascript" },
+      }),
+  )
+  .get(
+    "/preferences/settings.css",
+    () =>
+      new Response(settingsStyle, {
+        headers: { "Content-Type": "text/css" },
+      }),
+  )
+  .get(
+    "/preferences/shared.css",
+    () =>
+      new Response(sharedStyle, {
+        headers: { "Content-Type": "text/css" },
+      }),
+  )
   // Chrome-less render head that mirrors the UI over the output socket
   .get("/output", () => html(outputHtml))
   // Lets the client tell this server apart from a static host

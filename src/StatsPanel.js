@@ -13,7 +13,7 @@ import { loadPanelPosition, savePanelPosition } from "./utils/PanelStorage.js";
  *   which keep only the XY pad button of that section).
  * @param {boolean} [options.breakout] - The display section with the breakout window.
  */
-export function createStatsPanel({ midi = true, breakout = true } = {}) {
+export function createStatsPanel({ midi = true, breakout = true, hydra, link } = {}) {
   // Load saved position or use defaults
   const savedPosition = loadPanelPosition("stats-panel");
 
@@ -108,8 +108,19 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
     docsButton.style.transform = "scale(1)";
   });
 
+  const settingsButton = document.createElement("button");
+  settingsButton.type = "button";
+  settingsButton.className = "system-settings";
+  settingsButton.textContent = "Settings";
+  settingsButton.addEventListener("pointerdown", (event) => event.stopPropagation());
+  buttonsContainer.append(settingsButton);
+
   // Create the toggle button
-  const toggle = document.createElement("div");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.setAttribute("aria-label", "System details");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.addEventListener("pointerdown", (event) => event.stopPropagation());
   toggle.className = "stats-toggle";
   toggle.style.fontSize = "10px";
   toggle.style.color = "var(--color-text-secondary)";
@@ -128,16 +139,6 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
   metrics.className = "stats-metrics";
   metrics.style.display = "flex";
   metrics.style.gap = "12px";
-
-  // MIDI section for expanded view
-  const midiSection = document.createElement("div");
-  midiSection.className = "stats-midi";
-  midiSection.style.marginTop = "6px";
-  midiSection.style.paddingTop = "6px";
-  midiSection.style.borderTop = "1px solid var(--color-bg-tertiary)";
-  midiSection.style.display = "none"; // Initially hidden
-  midiSection.style.flexDirection = "column";
-  midiSection.style.gap = "4px";
 
   // MIDI status text
   const midiStatusText = document.createElement("div");
@@ -177,6 +178,7 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
 
   xyPadButton.addEventListener("click", () => {
     const xyPadPanelElement = document.querySelector(".xy-pad-panel");
+    if (!xyPadPanelElement) return;
     const isVisible = xyPadPanelElement.style.visibility !== "hidden";
     const newVisible = !isVisible;
 
@@ -189,15 +191,6 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
   });
 
   midiButtonsContainer.appendChild(xyPadButton);
-
-  // Add to MIDI section; without MIDI only the XY pad button is left
-  if (midi) {
-    midiSection.appendChild(midiStatusText);
-    midiSection.appendChild(midiDeviceContainer);
-  } else {
-    midiButtonsContainer.style.marginTop = "0";
-  }
-  midiSection.appendChild(midiButtonsContainer);
 
   // Audio input section: the AudioInputPlugin fills and wires these controls
   const audioInputSection = document.createElement("div");
@@ -220,8 +213,7 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
   audioInputSelect.className = "audio-input-select";
   audioInputSelect.title = "What a.fft listens to";
   // As wide as the panel, whatever the inputs are called
-  audioInputSelect.style.width = "0";
-  audioInputSelect.style.minWidth = "100%";
+  audioInputSelect.setAttribute("aria-label", "Audio input");
 
   // Says so when a.fft isn't listening to the chosen input
   const audioInputStatus = document.createElement("div");
@@ -233,6 +225,14 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
   audioInputSection.appendChild(audioInputTitle);
   audioInputSection.appendChild(audioInputSelect);
   audioInputSection.appendChild(audioInputStatus);
+
+  const audioMonitor = document.createElement("div");
+  audioMonitor.textContent = "Audio · inactive";
+  const spectralHelp = document.createElement("p");
+  spectralHelp.className = "hint";
+  spectralHelp.textContent =
+    "Sketches configure spectral bands through a.setBandRanges() and read them through a.fft.";
+  audioInputSection.append(spectralHelp);
 
   // Create a theme settings section
   const themeSection = document.createElement("div");
@@ -315,6 +315,15 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
     },
   ];
 
+  function setSwatchSelected(swatch, selected) {
+    swatch.setAttribute("aria-pressed", String(selected));
+    swatch.style.border = selected
+      ? "2px solid var(--color-text-primary)"
+      : "2px solid transparent";
+    swatch.style.boxShadow = selected ? "0 0 8px var(--color-text-primary)" : "none";
+    swatch.style.transform = selected ? "scale(1.1)" : "scale(1)";
+  }
+
   // Create theme swatches showing all theme colors (or the ones a theme picks)
   themes.forEach((theme) => {
     const [first, second, third, fourth, fifth] = theme.swatch || [
@@ -324,13 +333,16 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
       theme.textPrimary,
       theme.textSecondary,
     ];
-    const swatch = document.createElement("div");
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.setAttribute("aria-label", theme.label);
     swatch.className = "theme-swatch";
     swatch.title = theme.label;
     swatch.dataset.theme = theme.name;
     swatch.dataset.className = theme.className;
-    swatch.style.width = "20px";
-    swatch.style.height = "20px";
+    swatch.style.padding = "0";
+    swatch.style.width = "24px";
+    swatch.style.height = "24px";
     swatch.style.borderRadius = "4px";
     swatch.style.cursor = "pointer";
     swatch.style.transition = "all 0.2s";
@@ -356,29 +368,18 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
     // Add directly to theme selector
     themeSelector.appendChild(swatch);
 
-    // Mark default theme as selected
-    if (theme.name === "default") {
-      swatch.style.border = "2px solid var(--color-text-primary)";
-      swatch.style.boxShadow = "0 0 8px var(--color-text-primary)";
-      swatch.style.transform = "scale(1.1)";
-    }
+    setSwatchSelected(swatch, theme.name === savedTheme);
 
-    // Theme selection
     swatch.addEventListener("click", () => {
-      // Remove selection styling from all swatches
-      document.querySelectorAll(".theme-swatch").forEach((s) => {
-        s.style.border = "none";
-        s.style.boxShadow = "0 0 3px rgba(0, 0, 0, 0.2)";
-        s.style.transform = "scale(1)";
+      themeSelector.querySelectorAll(".theme-swatch").forEach((option) => {
+        setSwatchSelected(option, option === swatch);
       });
 
-      // Add selection styling to clicked swatch
-      swatch.style.border = "2px solid var(--color-text-primary)";
-      swatch.style.boxShadow = "0 0 8px var(--color-text-primary)";
-      swatch.style.transform = "scale(1.1)";
-
       // Apply the theme
-      document.body.className = theme.className;
+      for (const option of themes) {
+        if (option.className) document.body.classList.remove(option.className);
+      }
+      if (theme.className) document.body.classList.add(theme.className);
 
       // Store the selected theme in localStorage
       localStorage.setItem("hydractrl-theme", theme.name);
@@ -609,13 +610,12 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
 
   // Breakout button
   const breakoutButton = document.createElement("button");
-  breakoutButton.textContent = "Open";
+  breakoutButton.textContent = "Open Breakout";
   breakoutButton.style.fontSize = "11px";
   breakoutButton.style.padding = "2px 10px";
   breakoutButton.title = "Open the visuals in a new window at this size";
 
   breakoutRow.appendChild(sizeSelect);
-  breakoutRow.appendChild(breakoutButton);
 
   // Add elements to display section
   displaySection.appendChild(displayTitle);
@@ -827,6 +827,31 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
 
   details.appendChild(avgFpsMetric);
   details.appendChild(frameCountMetric);
+  const renderStatus = document.createElement("div");
+  details.append(renderStatus);
+  const linkStatus = document.createElement("div");
+  if (link) details.append(linkStatus);
+  if (midi) details.append(midiStatusText);
+  details.append(audioMonitor);
+
+  for (const section of [
+    themeSection,
+    displaySection,
+    audioInputSection,
+    codeOverlaySection,
+    slotsSection,
+  ]) {
+    section.classList.add("app-settings-controls");
+    section.style.display = "flex";
+    section.style.marginTop = "";
+    section.style.paddingTop = "";
+    section.style.borderTop = "";
+    section.style.gap = "10px";
+  }
+
+  const performanceActions = midiButtonsContainer;
+  performanceActions.classList.add("performance-actions");
+  if (breakout) performanceActions.append(breakoutButton);
 
   // Create footer section with attribution
   const footerSection = document.createElement("div");
@@ -916,13 +941,9 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
 
   content.appendChild(metrics);
   content.appendChild(details);
-  content.appendChild(themeSection);
-  content.appendChild(midiSection);
-  content.appendChild(audioInputSection);
-  if (breakout) content.appendChild(displaySection);
-  content.appendChild(codeOverlaySection);
-  content.appendChild(slotsSection);
-  content.appendChild(footerSection);
+  content.append(performanceActions);
+  footerSection.style.display = "none";
+  content.append(footerSection);
 
   // Add buttons to container
   buttonsContainer.appendChild(docsButton);
@@ -945,22 +966,7 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
       "neon-eighties": "theme-neon-eighties",
       "nineties-pop": "theme-nineties-pop",
     };
-    document.body.className = themeClassMap[savedTheme] || "";
-
-    // Update the visual selection for the theme swatches
-    setTimeout(() => {
-      document.querySelectorAll(".theme-swatch").forEach((swatch) => {
-        if (swatch.dataset.theme === savedTheme) {
-          swatch.style.border = "2px solid var(--color-text-primary)";
-          swatch.style.boxShadow = "0 0 8px var(--color-text-primary)";
-          swatch.style.transform = "scale(1.1)";
-        } else {
-          swatch.style.border = "none";
-          swatch.style.boxShadow = "0 0 3px rgba(0, 0, 0, 0.2)";
-          swatch.style.transform = "scale(1)";
-        }
-      });
-    }, 100);
+    if (themeClassMap[savedTheme]) document.body.classList.add(themeClassMap[savedTheme]);
   }
 
   // Add window resize event listener to ensure panel stays on screen
@@ -990,12 +996,8 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
   toggle.addEventListener("click", () => {
     isExpanded = !isExpanded;
     details.style.display = isExpanded ? "flex" : "none";
-    themeSection.style.display = isExpanded ? "flex" : "none";
-    midiSection.style.display = isExpanded ? "flex" : "none";
-    audioInputSection.style.display = isExpanded ? "flex" : "none";
-    displaySection.style.display = isExpanded ? "flex" : "none";
-    codeOverlaySection.style.display = isExpanded ? "flex" : "none";
-    slotsSection.style.display = isExpanded ? "flex" : "none";
+    footerSection.style.display = isExpanded ? "flex" : "none";
+    toggle.setAttribute("aria-expanded", String(isExpanded));
     toggle.textContent = isExpanded ? "▼" : "▲";
   });
 
@@ -1018,7 +1020,6 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
     // Calculate frame time and FPS
     const now = performance.now();
     const frameTime = now - lastTime;
-    const currentFps = frameTime > 0 ? 1000 / frameTime : 0;
 
     // Accumulate frame time data
     frameTimeSum += frameTime;
@@ -1042,6 +1043,14 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
       // Whole numbers only, so the panel keeps its width as the rate wobbles
       avgFpsValue.textContent = Math.round(avgFps).toString();
       frameCountValue.textContent = frameCount.toString();
+      const timing = link?.read();
+      const bpm = timing?.synced ? timing.bpm : hydra?.synth?.bpm;
+      const canvas = document.querySelector("#hydra-canvas canvas");
+      const resolution = canvas ? `${canvas.width}×${canvas.height}` : "—";
+      renderStatus.textContent = `${Number.isFinite(bpm) ? `${Math.round(bpm)} BPM · ` : ""}${resolution}`;
+      if (timing) {
+        linkStatus.textContent = `Link · ${timing.status}${timing.synced ? ` · ${timing.peers} peers` : ""}`;
+      }
 
       // Update color based on FPS
       if (fps > 50) {
@@ -1072,6 +1081,9 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
   // Return the panel with additional API
   return {
     panel,
+    performanceActions,
+    settingsButton,
+    infoButton,
     theme: {
       section: themeSection,
       selector: themeSelector,
@@ -1080,7 +1092,6 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
       ? {
           statusText: midiStatusText,
           deviceContainer: midiDeviceContainer,
-          section: midiSection,
         }
       : undefined,
     display: breakout
@@ -1094,6 +1105,7 @@ export function createStatsPanel({ midi = true, breakout = true } = {}) {
       section: audioInputSection,
       select: audioInputSelect,
       status: audioInputStatus,
+      monitor: audioMonitor,
     },
     codeOverlay: {
       section: codeOverlaySection,

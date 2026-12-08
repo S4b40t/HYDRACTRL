@@ -15,6 +15,7 @@ export const IPC = Object.freeze({
   restartOutput: "desktop:restart-output",
   updateSettings: "desktop:update-settings",
   openSettings: "desktop:open-settings",
+  settingsReady: "desktop:settings-ready",
   openLogs: "desktop:open-logs",
   openExternal: "desktop:open-external",
   retryServer: "desktop:retry-server",

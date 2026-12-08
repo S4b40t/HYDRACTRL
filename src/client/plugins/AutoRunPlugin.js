@@ -20,10 +20,18 @@ export function createAutoRunPlugin() {
       let runTimer = null;
 
       const checkbox = document.getElementById("auto-run-checkbox");
+      const settings = ctx.getPanels?.().editorPreferences;
+      const label = document.createElement("label");
+      const preference = document.createElement("input");
+      preference.type = "checkbox";
+      preference.checked = enabled;
+      label.append(preference, "Auto Run after typing stops");
+      settings?.append(label);
 
       function setEnabled(value) {
         enabled = value;
         if (checkbox) checkbox.checked = enabled;
+        preference.checked = enabled;
         ctx.storage.set(STORAGE_KEY, enabled);
         ctx.events.emit("autorun:changed", { enabled });
       }
@@ -40,6 +48,7 @@ export function createAutoRunPlugin() {
         checkbox.checked = enabled;
         checkbox.addEventListener("change", onCheckboxChange);
       }
+      preference.addEventListener("change", onCheckboxChange);
 
       const onKeyDown = (e) => {
         // Ctrl/⌘+Y toggles auto-run from anywhere
@@ -65,6 +74,8 @@ export function createAutoRunPlugin() {
           clearTimeout(runTimer);
           window.removeEventListener("keydown", onKeyDown);
           if (checkbox) checkbox.removeEventListener("change", onCheckboxChange);
+          preference.removeEventListener("change", onCheckboxChange);
+          label.remove();
         },
       };
     },

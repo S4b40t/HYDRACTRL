@@ -1,6 +1,6 @@
 # MIDI control
 
-Expand **System**, select a MIDI input, and open **MIDI mappings**. The selected
+Open **System → Settings → MIDI → Device** and select a MIDI input. The selected
 input and its navigation profile are saved in HYDRACTRL. If a selected input
 disconnects, HYDRACTRL waits for it to return. At launch a changed MIDI port ID
 can be recovered when exactly one input matches the saved manufacturer and name.
@@ -10,13 +10,13 @@ to use an available device, or explicitly select the replacement input.
 
 ## Set up a UC-33 or another controller
 
-| Control | MIDI mappings row | What to do |
+| Control | Row in MIDI Settings | What to do |
 | --- | --- | --- |
-| Rotary knob | Pending slot | Click **Learn** and turn the knob. Use absolute CC with a 0–127 range. |
-| Optional button | Confirm pending slot | Click **Learn**, press the button, and release it for immediate recall. |
-| Two buttons | Previous pending bank and Next pending bank | Learn each button separately. |
-| Optional knob | Pending bank (selector) | Learn an absolute CC to select one of the four banks directly. |
-| Other knobs or faders | Sketch parameters | Learn them after saving and running a sketch with parameter declarations. |
+| Rotary knob | Scene selector | Click **Learn** and turn the knob. Use absolute CC with a 0–127 range. |
+| Optional button | Confirm scene | Click **Learn**, press the button, and release it for immediate recall. |
+| Two buttons | Previous bank and Next bank | Learn each button separately. |
+| Optional knob | Bank selector | Learn an absolute CC to select one of the four banks directly. |
+| Other knobs or faders | Parameters tab | Learn them after saving and running a sketch with parameter declarations. |
 
 HYDRACTRL records the message type, channel, and number from the controller.
 The navigation profile starts with empty assignments. Leave spare buttons
@@ -25,15 +25,35 @@ use the default momentary mode. For a latching button that sends 0 and 127 on
 alternate presses, select **Use toggle** on its mapping row. Buttons that send
 Note On and Note Off can be learned too.
 
-The selector divides the dial into 16 equal ranges. The slots panel uses yellow
-for the active destination and green for the pending destination. Previous and
-next wrap across four banks and retain the pending slot number. Bank browsing
-starts from the active slot number. The app recalls the final destination
-after the selectors settle. Under **System → Slots**, set **Bank/Scene
-Confirmation Delay** to 1, 2 (default), or 3 seconds. The optional Confirm
-binding recalls immediately. An empty destination leaves the current sketch
-playing. Desktop users can open **Detach Bank/Scene Navigation** in the same
-settings section and close that window to restore the main panel.
+The scene selector divides the dial into 16 equal ranges. Previous and Next
+bank wrap across four banks and retain the pending scene number. A bank change
+starts from the active scene number when nothing is pending.
+
+In **Settings → Navigation**, choose **Automatic** or **Manual**. Automatic is
+the default and recalls the final destination after 1, 2 (default), or 3
+seconds. Manual holds the pending destination until you use the mapped
+**Confirm scene** control or the on-screen button. Confirm also works in
+Automatic mode. Changing modes leaves the pending choice visible for explicit
+confirmation. The next distinct selector destination uses the new mode.
+Confirming an empty scene leaves the running sketch playing.
+
+**Detach Bank/Scene Navigation** opens the named scene list. Choose a bank to
+browse its 16 slots. Choosing a scene row arms that destination using the
+current confirmation mode. Yellow marks the active scene and green marks the
+pending destination. A physical selector moves the list to the pending row.
+Close the window or press **Reattach** to restore the main slots panel.
+
+Start a sketch with two nonblank single-line comments to name its bank and
+scene, for example:
+
+```js
+// CLAROSCURO
+// Phantom Grid
+```
+
+The most frequent bank header wins, with earlier slots breaking ties. Missing
+names use the bank or scene number. The list uses saved slot thumbnails and
+displays a placeholder when a preview is missing.
 
 Clicking a slot, using a keyboard shortcut, or recalling a slot from a legacy
 MIDI Note On still recalls it immediately. Generic Note On retains its
@@ -42,7 +62,7 @@ keeps its saved pad notes, scene following, and XY controls. Its pad notes and
 XY controls are reserved. Use **Learn pad for active slot** in the nanoPAD2
 profile to edit a legacy pad assignment.
 
-Use **Learn** to replace a binding, **Clear** to remove it, or **Reset navigation**
+In **Settings → MIDI → Navigation**, use **Learn** to replace a binding, **Clear** to remove it, or **Reset navigation**
 to clear the selected input's navigation profile. If a bank contains a sketch
 assignment that shares a control with a global action, the global action takes
 precedence and the sketch row shows the conflict.
@@ -89,7 +109,12 @@ belongs to a saved bank slot and its parameter name. The current parameter
 values start from the sketch defaults on recall. Move a physical knob through
 the new sketch's value to pick up control.
 
-Save and run the sketch in a slot before learning its parameters. The
+Save and run the sketch in a slot before learning its parameters. Open
+**Settings → MIDI → Parameters** to see the bank and scene, filter **All**,
+**Mapped**, or **Unmapped**, and edit or clear an assignment. Recognized
+parameter names are grouped into families. All other parameters appear in
+Scene-specific. Expand **Articulation** on a mapped row to adjust Attack,
+Release, or easing, or restore the sketch defaults. The
 assignments persist when reopening HYDRACTRL and travel with the sketch in a
 bank export. An imported older bank file needs no MIDI metadata. Exported
 bindings identify the CC and channel, and can be relearned if the destination

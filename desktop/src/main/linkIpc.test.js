@@ -26,6 +26,11 @@ test("accepts only current desktop windows at their exact routes and origin", ()
   primary.senderFrame.url = serverUrl + "/output?primary&unexpected";
   expect(linkSenderRole(primary, windows)).toBeNull();
   expect(linkSenderRole(settings, windows)).toBe("settings");
+  settings.senderFrame.url = `${serverUrl}/preferences/settings.html#navigation`;
+  expect(linkSenderRole(settings, windows)).toBe("settings");
+  expect(linkSenderRole(sender(settings.senderFrame.url), windows)).toBeNull();
+  settings.senderFrame.url = `${serverUrl}/preferences/settings.html?unexpected`;
+  expect(linkSenderRole(settings, windows)).toBeNull();
   expect(linkSenderRole(sender(`${serverUrl}/output?primary`), windows)).toBeNull();
   expect(linkSenderRole({ ...editor, senderFrame: { url: serverUrl } }, windows)).toBeNull();
   primary.senderFrame.url = "http://127.0.0.1:13001/output?primary";

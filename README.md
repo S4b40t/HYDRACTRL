@@ -33,7 +33,7 @@ for how it works and how to build it.
 - **MIDI integration** — learn scene navigation and live sketch controls, with dedicated Korg nanoPAD2 pad and XY support ([MIDI guide](./docs/MIDI.md))
 - **Advanced code editor** — CodeMirror 6 with Hydra syntax highlighting, code completion, multiple themes and error reporting
 - **Setup code tab** — code that runs before each sketch, for audio settings and globals
-- **Audio reactivity** — Hydra's `a.fft` data out of the box, from the audio input you choose in the system panel (the outputs listen to the same one), guarded by an audio watchdog that logs dropouts and auto-resumes suspended audio
+- **Audio reactivity** — Hydra's `a.fft` data out of the box, from the audio input you choose in Settings → Audio (the outputs listen to the same one), guarded by an audio watchdog that logs dropouts and auto-resumes suspended audio
 - **Built-in Hydra documentation** — always at hand while coding
 - **Code overlay** — show your code over the visuals as you type it, on the outputs too (the desktop app's Syphon/Spout output, `/output` pages, the breakout window): set in Fira Code with ligatures and subtle syntax colors, with the cursor, a mark for running or edited, marks on the lines not run yet, the run flash and the scenes and slots, in its own blend mode and opacity
 - **Breakout view** — send visuals to a second window at a precise size for projections or recordings ([OBS](https://obsproject.com/) and [NDI](https://ndi.video/) work great)
@@ -42,6 +42,14 @@ for how it works and how to build it.
 - **Import/export banks** — save and share entire scene banks as JSON
 - **Share sketches as URLs** — `Alt/⌥ + U` copies a link with your sketch encoded in it
 - **Plugin system** — new features are isolated plugins; write your own (see below)
+
+## Settings and performance
+
+Open **Settings** from the System panel. Settings groups configuration by
+General, Output, Audio, Synchronization, MIDI, Navigation, Editor and
+Diagnostics. The controls available depend on the platform. Expand **System**
+to monitor rendering and connected services. The slots, XY Pad, Breakout
+and documentation remain accessible from the performance interface.
 
 ## Keyboard Shortcuts
 

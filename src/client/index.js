@@ -20,6 +20,7 @@ import { notify, notifyError } from "./core/notify.js";
 import { createParameterMappings } from "./core/parameterMappings.js";
 import { runWithRecovery } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
+import { createSettingsWindow } from "./core/settingsWindow.js";
 import { applySketchParameters, executeSketch } from "./core/sketchRunner.js";
 import { nextUiAction } from "./core/uiCycle.js";
 import { createAbletonLinkPlugin } from "./plugins/AbletonLinkPlugin.js";
@@ -806,7 +807,7 @@ async function init() {
 
     if (!isMobile) {
       // Create the stats panel using our simple implementation
-      statsPanel = createStatsPanel({ midi: !tablet, breakout: !tablet });
+      statsPanel = createStatsPanel({ midi: !tablet, breakout: !tablet, hydra, link: link?.api });
 
       // Create the documentation panel (hidden by default)
       docPanel = createDocPanel();
@@ -826,13 +827,10 @@ async function init() {
       keepEditorContent: urlSketch !== null,
       // For the code overlay's scenes and slots indicator
       onChange: (state) => events.emit("slots:changed", state),
+      onMetadataChange: () => events.emit("slots:metadata"),
     });
     if (statsPanel) {
-      setupNavigationSettings(
-        statsPanel.slots.section,
-        slotsPanel,
-        Boolean(window.hydractrlDesktop),
-      );
+      setupNavigationSettings(statsPanel.slots.section, slotsPanel);
     }
 
     if (!isMobile) {
@@ -882,6 +880,8 @@ async function init() {
     // Set up the plugin system. Plugins receive a stable context object and
     // communicate with the rest of the app through the event bus, so they
     // can be added or removed without touching the core (see docs/PLUGINS.md).
+    const editorPreferences = document.createElement("div");
+    editorPreferences.className = "editor-preferences";
     const pluginContext = {
       hydra,
       editor,
@@ -915,6 +915,7 @@ async function init() {
       getPanels: () => ({
         stats: statsPanel,
         slots: slotsPanel,
+        editorPreferences: statsPanel ? editorPreferences : null,
         doc: docPanel,
         xyPad: window.xyPadPanel,
       }),
@@ -943,6 +944,34 @@ async function init() {
       }),
     );
     pluginHost.init();
+
+    if (statsPanel) {
+      const about = document.createElement("button");
+      about.type = "button";
+      about.textContent = "Application information and shortcuts";
+      about.addEventListener("click", () => {
+        about.ownerDocument.defaultView.close();
+        statsPanel.infoButton.click();
+      });
+      const settings = createSettingsWindow(
+        {
+          general: [statsPanel.theme.section],
+          output: statsPanel.display ? [statsPanel.display.section] : [],
+          audio: [statsPanel.audioInput.section],
+          midi: statsPanel.midi ? [statsPanel.midi.deviceContainer] : [],
+          navigation: [statsPanel.slots.section],
+          editor: [editorPreferences, statsPanel.codeOverlay.section],
+          diagnostics: [about],
+        },
+        {
+          desktop: window.hydractrlDesktop,
+          onHideCategory: (category) => {
+            if (category === "midi") pluginHost.getApi("midi-ui")?.cancelLearn();
+          },
+        },
+      );
+      statsPanel.settingsButton.addEventListener("click", () => settings.open());
+    }
 
     // Public extension point: external code (console, userscripts, future
     // built-ins) can register plugins via window.hydractrl.

@@ -235,7 +235,7 @@ async function main() {
     const MAIN_WINDOW =
       "BrowserWindow.getAllWindows().filter((w) => !w.webContents.isOffscreen()).sort((a, b) => a.id - b.id)[0]";
     const SETTINGS_WINDOW =
-      'BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Output Settings")';
+      'BrowserWindow.getAllWindows().find((w) => w.getTitle() === "HYDRACTRL Settings")';
     const OUTPUT_WINDOW = "BrowserWindow.getAllWindows().find((w) => w.webContents.isOffscreen())";
     const inWindow = (finder, name, code) =>
       inMain(
@@ -561,6 +561,55 @@ async function main() {
       String(serverText).startsWith("http://127.0.0.1:"),
       String(serverText),
     );
+    if (!noGpu) {
+      check(
+        "unified settings opens directly to Output",
+        await inSettings('!document.getElementById("settings-output").hidden'),
+      );
+      if (process.env.HYDRACTRL_SCREENSHOTS) {
+        const path = join(process.env.HYDRACTRL_SCREENSHOTS, "desktop-settings-output.png");
+        await inMain(
+          `const w = ${SETTINGS_WINDOW}; const image = await w.webContents.capturePage(); process.mainModule.require("node:fs").writeFileSync(${JSON.stringify(path)}, image.toPNG()); return true;`,
+        );
+      }
+      await inSettings(
+        'document.querySelector("[aria-controls=settings-navigation]").click(); true',
+      );
+      check(
+        "navigation controls are mounted in the native Settings window",
+        await inSettings(
+          '!document.getElementById("settings-navigation").hidden && document.getElementById("bank-scene-confirmation-mode").value === "automatic"',
+        ),
+      );
+      await inSettings('document.getElementById("detach-bank-scene-navigation").click(); true');
+      const navigationWindow =
+        'BrowserWindow.getAllWindows().find((w) => w.getTitle() === "HYDRACTRL Bank/Scene Navigation")';
+      let sceneRows = 0;
+      for (let i = 0; !sceneRows && i < 30; i++) {
+        await sleep(100);
+        sceneRows = await inWindow(
+          navigationWindow,
+          "navigation",
+          'document.querySelectorAll("#scenes .scene").length',
+        ).catch(() => 0);
+      }
+      check("the native preselector shows all 16 scene rows", sceneRows === 16);
+      if (sceneRows) {
+        await inWindow(
+          navigationWindow,
+          "navigation",
+          'document.getElementById("reattach").click(); true',
+        );
+        await sleep(100);
+        check(
+          "native reattach restores the slots panel",
+          await inMainWindow(
+            '!document.querySelector(".slots-panel").classList.contains("navigation-detached")',
+          ),
+        );
+      }
+      await inSettings('document.querySelector("[aria-controls=settings-general]").click(); true');
+    }
     await inSettings('document.querySelector("label:has(#allowNetwork) .track").click(); true');
     await sleep(400);
     check(
@@ -616,7 +665,7 @@ async function main() {
     await sleep(2000);
     check(
       "settings window still open after updates",
-      (await windowTitles()).includes("Output Settings"),
+      (await windowTitles()).includes("HYDRACTRL Settings"),
     );
     if (process.env.HYDRACTRL_LINK_TEST_PEER) {
       await runLinkSmoke({
@@ -636,7 +685,10 @@ async function main() {
       'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true',
     );
     await sleep(800);
-    check("Escape closes the settings window", !(await windowTitles()).includes("Output Settings"));
+    check(
+      "Escape closes the settings window",
+      !(await windowTitles()).includes("HYDRACTRL Settings"),
+    );
 
     // Quit and verify cleanup
     const serverPid = stateAfter.server.pid;

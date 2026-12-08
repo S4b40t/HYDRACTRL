@@ -1,21 +1,30 @@
 export const CONFIRM_DELAY_KEY = "hydractrl-bank-scene-confirmation-delay";
+export const CONFIRM_MODE_KEY = "hydractrl-bank-scene-confirmation-mode";
 export const CONFIRM_DELAYS = [1, 2, 3];
 export const DEFAULT_CONFIRM_DELAY = 2;
+
+export function readConfirmationPreferences(storage) {
+  const delay = Number(storage.get(CONFIRM_DELAY_KEY));
+  return {
+    delay: CONFIRM_DELAYS.includes(delay) ? delay : DEFAULT_CONFIRM_DELAY,
+    mode: storage.get(CONFIRM_MODE_KEY) === "manual" ? "manual" : "automatic",
+  };
+}
 
 export function sameDestination(left, right) {
   return left?.bank === right?.bank && left?.slot === right?.slot;
 }
 
-export function createSceneConfirmation({ getActive, getDelay, recall, onChange }) {
+export function createSceneConfirmation({ getActive, getDelay, getMode, recall, onChange }) {
   let pending = null;
   let timer = null;
-  let confirming = false;
-  let ready = false;
+  let inFlight = null;
+  let ready = null;
 
   function cancelTimer() {
     clearTimeout(timer);
     timer = null;
-    ready = false;
+    ready = null;
   }
 
   function clear() {
@@ -28,25 +37,29 @@ export function createSceneConfirmation({ getActive, getDelay, recall, onChange 
   async function confirm() {
     if (!pending) return;
     cancelTimer();
-    if (confirming) {
-      ready = true;
+    if (inFlight) {
+      if (pending !== inFlight) ready = pending;
       return;
     }
     const target = pending;
-    confirming = true;
+    inFlight = target;
     try {
       if (!sameDestination(target, getActive())) await recall(target);
     } finally {
-      confirming = false;
+      inFlight = null;
       if (pending === target) clear();
-      else if (ready) void confirm();
+      else if (ready && pending === ready) void confirm();
     }
   }
 
   function restart() {
     cancelTimer();
-    if (!pending) return;
+    if (!pending || pending === inFlight || getMode() !== "automatic") return;
     timer = setTimeout(() => void confirm(), getDelay() * 1000);
+  }
+
+  function reschedule() {
+    if (timer !== null) restart();
   }
 
   function select(target) {
@@ -59,5 +72,5 @@ export function createSceneConfirmation({ getActive, getDelay, recall, onChange 
     }
   }
 
-  return { select, confirm, clear, restart, getPending: () => pending };
+  return { select, confirm, clear, reschedule, cancelTimer, getPending: () => pending };
 }

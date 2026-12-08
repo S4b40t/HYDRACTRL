@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
-  <title>Output Settings</title>
+  <title>HYDRACTRL Settings</title>
   <link rel="stylesheet" href="shared.css">
   <link rel="stylesheet" href="settings.css">
 </head>
@@ -12,14 +12,16 @@
     <img class="logo" src="assets/logo.png" alt="">
     <div class="titles">
       <h1>HYDRACTRL</h1>
-      <p class="subtitle">Output settings</p>
+      <p class="subtitle">Settings</p>
     </div>
     <span class="saved" id="saved">Saved</span>
     <span class="version" id="version"></span>
   </header>
 
-  <main>
-    <section class="card status-card">
+  <div class="settings-layout">
+    <nav id="settings-categories" aria-label="Settings categories" hidden></nav>
+    <main>
+    <section class="card status-card" data-category="output" data-native>
       <div class="status-row">
         <span class="dot" id="status-dot"></span>
         <div class="status-text">
@@ -34,7 +36,7 @@
       </div>
     </section>
 
-    <section class="card" id="section-output">
+    <section class="card" id="section-output" data-category="output" data-native>
       <h2>Output</h2>
       <div class="field">
         <label for="name">Sender name</label>
@@ -73,7 +75,7 @@
       </label>
     </section>
 
-    <section class="card" id="section-link" hidden>
+    <section class="card" id="section-link" data-category="synchronization" data-native hidden>
       <h2>Ableton Link</h2>
       <label class="switch">
         <input type="checkbox" id="link-enabled">
@@ -89,7 +91,7 @@
       <div class="actions"><button id="link-copy">Copy Link Diagnostics</button></div>
     </section>
 
-    <section class="card" id="section-graphics" hidden>
+    <section class="card" id="section-graphics" data-category="output" data-native hidden>
       <h2>Graphics · Windows</h2>
       <div class="field">
         <label for="graphics-preference">Graphics preference</label>
@@ -111,7 +113,7 @@
       <div class="error-box" id="graphics-error" role="alert" hidden></div>
     </section>
 
-    <section class="card" id="section-server">
+    <section class="card" id="section-server" data-category="general" data-native>
       <h2>Server</h2>
       <div class="kv">
         <span class="key">Address</span>
@@ -131,7 +133,7 @@
       </label>
     </section>
 
-    <section class="card" id="section-media">
+    <section class="card" id="section-media" data-category="general" data-native>
       <h2>Media</h2>
       <div class="kv">
         <span class="key">Folder</span>
@@ -146,7 +148,7 @@
       <div class="error-box" id="media-warning" hidden></div>
     </section>
 
-    <section class="card" id="section-diagnostics">
+    <section class="card" id="section-diagnostics" data-category="diagnostics" data-native>
       <h2>Diagnostics</h2>
       <div class="kv">
         <span class="key">Dropped frames</span>
@@ -162,7 +164,8 @@
         <button class="small" id="open-logs">Show</button>
       </div>
     </section>
-  </main>
+    </main>
+  </div>
 
   <script src="settings.js"></script>
 </body>

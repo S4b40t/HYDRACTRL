@@ -8,34 +8,173 @@ const WINDOW_HTML = `<!doctype html>
   <title>HYDRACTRL Bank/Scene Navigation</title>
   <style>
     html { color-scheme: dark; }
-    body { margin: 0; padding: 14px; background: #171719; color: #eee;
-      font: 14px system-ui, sans-serif; }
-    header { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between;
-      align-items: center; }
-    h1, h2 { font-size: 1em; margin: 0; }
-    h2 { margin: 12px 0 5px; }
-    .buttons { display: grid; gap: 5px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    #scenes { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    body { box-sizing: border-box; height: 100dvh; margin: 0; padding: 14px; display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; background: #171719;
+      color: #eee; font: 14px system-ui, sans-serif; }
+    header, footer { display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 4px 12px; }
+    h1 { font-size: 1.25em; margin: 0; overflow-wrap: anywhere; }
+    #banks { display: grid; gap: 5px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #scenes { overflow-y: auto; padding: 2px; display: grid; align-content: start; gap: 5px; }
     button { border: 1px solid #626267; border-radius: 4px; background: #29292d;
-      color: inherit; font: inherit; padding: 4px; min-height: 31px; cursor: pointer; }
+      color: inherit; font: inherit; padding: 5px 9px; min-height: 31px; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: #3a3a41; }
+    button:disabled { opacity: .45; cursor: default; }
+    .scene { display: grid; grid-template-columns: 2ch 68px minmax(0, 1fr);
+      gap: 12px; align-items: center; text-align: left; min-height: 50px; overflow-wrap: anywhere; }
+    .slot-number { color: #b0aeb7; font-variant-numeric: tabular-nums; }
+    .thumbnail { width: 68px; height: 40px; border-radius: 3px; object-fit: cover; display: block; }
+    .placeholder { grid-column: 2; grid-row: 1; background: #222225;
+      border: 1px solid #505057; box-sizing: border-box; display: grid;
+      place-items: center; color: #999; }
+    .scene img { grid-column: 2; grid-row: 1; }
+    [hidden] { display: none !important; }
     .active { border-color: #ffc800; box-shadow: inset 0 0 0 1px #ffc800; }
     .pending { outline: 2px solid #53ed83; outline-offset: 0; }
-    #pending { color: #53ed83; min-height: 1.4em; margin: 8px 0 0; }
-    #active { color: #ffc800; margin: 8px 0 0; }
+    .pending:focus-visible { outline-offset: -5px; }
+    #active, #pending { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+    #active { color: #ffc800; }
+    #pending { color: #53ed83; }
   </style>
 </head>
 <body>
-  <header><h1>Bank/Scene Navigation</h1><button id="reattach">Return to main window</button></header>
-  <h2>Banks</h2><div id="banks" class="buttons"></div>
-  <h2 id="scene-label">Scenes</h2><div id="scenes" class="buttons"></div>
-  <p id="active"></p><p id="pending" role="status"></p>
+  <header><h1 id="bank-name"></h1><button id="reattach">Reattach</button></header>
+  <nav id="banks" aria-label="Browse banks"></nav>
+  <div id="scenes" role="group" aria-label="Scenes"></div>
+  <footer>
+    <div><p id="active"></p><p id="pending" role="status"></p></div>
+    <button id="confirm" disabled>Confirm scene</button>
+  </footer>
 </body>
 </html>`;
 
-export function setupNavigationSettings(section, slots, desktop) {
+function showPreselector(doc, slots, close) {
+  const bankName = doc.getElementById("bank-name");
+  const bankList = doc.getElementById("banks");
+  const sceneList = doc.getElementById("scenes");
+  const activeLabel = doc.getElementById("active");
+  const pendingLabel = doc.getElementById("pending");
+  const confirm = doc.getElementById("confirm");
+  let browsedBank = slots.getBank();
+  let previousPending;
+  let displayedMetadata;
+  let activeBank;
+  let activeSlot;
+  let pending;
+  function button(parent, action) {
+    const element = doc.createElement("button");
+    element.type = "button";
+    element.addEventListener("click", action);
+    parent.append(element);
+    return element;
+  }
+
+  doc.getElementById("reattach").addEventListener("click", close);
+  confirm.addEventListener("click", () => void slots.confirmPendingSlot());
+
+  const banks = Array.from({ length: 4 }, (_, bank) => {
+    const tab = button(bankList, () => {
+      browsedBank = bank;
+      paint();
+      sceneList.scrollTop = 0;
+      if (pending?.bank === bank) scrollToPending();
+    });
+    tab.textContent = `Bank ${bank + 1}`;
+    return tab;
+  });
+
+  const scenes = Array.from({ length: 16 }, (_, slot) => {
+    const row = button(sceneList, () => slots.setPendingDestination({ bank: browsedBank, slot }));
+    row.className = "scene";
+    const number = doc.createElement("span");
+    number.className = "slot-number";
+    number.textContent = String(slot + 1);
+    const placeholder = doc.createElement("span");
+    placeholder.className = "thumbnail placeholder";
+    placeholder.textContent = "—";
+    placeholder.setAttribute("aria-hidden", "true");
+    const img = doc.createElement("img");
+    img.className = "thumbnail";
+    img.alt = "";
+    img.hidden = true;
+    img.addEventListener("error", () => {
+      img.hidden = true;
+    });
+    const name = doc.createElement("span");
+    row.append(number, placeholder, img, name);
+    return { row, img, name };
+  });
+
+  function scrollToPending() {
+    scenes[pending.slot].row.scrollIntoView({ block: "nearest" });
+  }
+
+  function destinationLabel(bank, slot) {
+    const meta = slots.getBankMetadata(bank);
+    return `${meta.name} · ${meta.scenes[slot].name} (#${slot + 1})`;
+  }
+
+  function paint() {
+    const meta = slots.getBankMetadata(browsedBank);
+    bankName.textContent = meta.name;
+    banks.forEach((tab, bank) => {
+      tab.classList.toggle("active", bank === activeBank);
+      tab.classList.toggle("pending", bank === pending?.bank);
+      tab.setAttribute("aria-pressed", bank === browsedBank);
+      tab.title = slots.getBankMetadata(bank).name;
+    });
+    scenes.forEach(({ row, img, name }, slot) => {
+      const active = browsedBank === activeBank && slot === activeSlot;
+      const waiting = browsedBank === pending?.bank && slot === pending.slot;
+      row.classList.toggle("active", active);
+      row.classList.toggle("pending", waiting);
+      row.setAttribute("aria-current", String(active));
+      row.setAttribute("aria-pressed", String(waiting));
+      if (meta === displayedMetadata) return;
+      const scene = meta.scenes[slot];
+      name.textContent = scene.name;
+      const source = /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(scene.thumbnail)
+        ? scene.thumbnail
+        : null;
+      if (source !== img.getAttribute("src")) {
+        if (source) img.src = source;
+        else img.removeAttribute("src");
+        img.hidden = !source;
+      }
+    });
+    displayedMetadata = meta;
+    activeLabel.textContent = `Active · ${destinationLabel(activeBank, activeSlot)}`;
+    pendingLabel.textContent = pending
+      ? `Pending · ${destinationLabel(pending.bank, pending.slot)}`
+      : "";
+    confirm.disabled = !pending;
+  }
+
+  return (bank, slot, destination) => {
+    activeBank = bank;
+    activeSlot = slot;
+    pending = destination;
+    const moved = pending && pending !== previousPending;
+    previousPending = pending;
+    if (moved) browsedBank = pending.bank;
+    paint();
+    if (moved) scrollToPending();
+  };
+}
+
+export function setupNavigationSettings(section, slots) {
   section.classList.add("navigation-settings");
+  const modeLabel = document.createElement("label");
+  modeLabel.textContent = "Bank/Scene confirmation";
+  const mode = document.createElement("select");
+  mode.id = "bank-scene-confirmation-mode";
+  mode.add(new Option("Automatic", "automatic"));
+  mode.add(new Option("Manual", "manual"));
+  mode.value = slots.getConfirmationMode();
+  modeLabel.append(mode);
+
   const delayLabel = document.createElement("label");
-  delayLabel.textContent = "Bank/Scene Confirmation Delay";
+  delayLabel.textContent = "Automatic confirmation delay";
   const delay = document.createElement("select");
   delay.id = "bank-scene-confirmation-delay";
   for (const seconds of CONFIRM_DELAYS) {
@@ -43,13 +182,20 @@ export function setupNavigationSettings(section, slots, desktop) {
   }
   delayLabel.append(delay);
   delay.value = slots.getConfirmationDelay();
+  delay.disabled = mode.value === "manual";
+  mode.addEventListener("change", () => {
+    if (!slots.setConfirmationMode(mode.value)) {
+      mode.value = slots.getConfirmationMode();
+      notifyError("Could not save the confirmation mode");
+    }
+    delay.disabled = mode.value === "manual";
+  });
   delay.addEventListener("change", () => {
     if (slots.setConfirmationDelay(Number(delay.value))) return;
     delay.value = slots.getConfirmationDelay();
     notifyError("Could not save the confirmation delay");
   });
-  section.append(delayLabel);
-  if (!desktop) return;
+  section.append(modeLabel, delayLabel);
 
   const detachLabel = document.createElement("label");
   const detach = document.createElement("input");
@@ -58,6 +204,9 @@ export function setupNavigationSettings(section, slots, desktop) {
   detachLabel.append(detach, "Detach Bank/Scene Navigation");
   section.append(detachLabel);
   let popup = null;
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) popup?.close();
+  });
 
   function restore(target) {
     if (popup !== target) return;
@@ -74,7 +223,7 @@ export function setupNavigationSettings(section, slots, desktop) {
       target?.close();
       return;
     }
-    const target = window.open("", "HydractrlNavigation", "width=420,height=325,resizable=yes");
+    const target = window.open("", "HydractrlNavigation", "width=420,height=620,resizable=yes");
     if (!target) {
       detach.checked = false;
       return notifyError("Could not open Bank/Scene Navigation");
@@ -85,38 +234,10 @@ export function setupNavigationSettings(section, slots, desktop) {
       doc.write(WINDOW_HTML);
       doc.close();
       target.addEventListener("pagehide", () => restore(target), { once: true });
-      doc.getElementById("reattach").addEventListener("click", () => target.close());
-      const makeButtons = (group, count, prefix, action) =>
-        Array.from({ length: count }, (_, index) => {
-          const button = doc.createElement("button");
-          button.textContent = index + 1;
-          button.setAttribute("aria-label", `${prefix} ${index + 1}`);
-          button.addEventListener("click", () => action(index));
-          doc.getElementById(group).append(button);
-          return button;
-        });
-      const banks = makeButtons("banks", 4, "Bank", slots.clickBank);
-      const scenes = makeButtons("scenes", 16, "Scene", slots.setActiveSlot);
-      const activeLabel = doc.getElementById("active");
-      const pendingLabel = doc.getElementById("pending");
-      const sceneLabel = doc.getElementById("scene-label");
-      slots.setNavigationView((bank, slot, pending) => {
-        if (target.closed) return restore(target);
-        banks.forEach((button, index) => {
-          button.classList.toggle("active", bank === index);
-          button.classList.toggle("pending", pending?.bank === index);
-          button.setAttribute("aria-pressed", bank === index);
-        });
-        scenes.forEach((button, index) => {
-          button.classList.toggle("active", slot === index);
-          button.classList.toggle("pending", pending?.bank === bank && pending.slot === index);
-          button.setAttribute("aria-pressed", slot === index);
-        });
-        sceneLabel.textContent = `Bank ${bank + 1} scenes`;
-        activeLabel.textContent = `Active Bank ${bank + 1} · Scene ${slot + 1}`;
-        pendingLabel.textContent = pending
-          ? `Pending Bank ${pending.bank + 1} · Scene ${pending.slot + 1}`
-          : "";
+      const view = showPreselector(doc, slots, () => target.close());
+      slots.setNavigationView((...state) => {
+        if (target.closed) restore(target);
+        else view(...state);
       });
       slots.panel.classList.add("navigation-detached");
     } catch (error) {

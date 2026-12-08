@@ -6,6 +6,7 @@ import { createCustomSignatureResolver } from "./customSignatures.js";
 import { hydraCallAtCursor, parameterLabel } from "./hydraSignature.js";
 
 const dismiss = StateEffect.define();
+const STORAGE_KEY = "hydractrl-signature-assist";
 
 // CodeMirror mounts style modules once per document and keeps them mounted.
 const signatureTheme = EditorView.baseTheme({
@@ -130,15 +131,34 @@ export function createSignatureAssistPlugin({ link, getPrimaryTransforms } = {})
   return {
     id: "signature-assist",
     name: "Signature Assist",
-    setup({ editor, hydra, isMobile }) {
+    setup({ editor, hydra, isMobile, storage, getPanels }) {
       if (isMobile) return;
-      return editor.addExtension(
-        signatureExtension(
-          editor,
-          () => getPrimaryTransforms?.() ?? hydra?.generator?.glslTransforms,
-          () => ({ midi: true, audio: hydra?.synth?.a, link }),
-        ),
+      const extension = signatureExtension(
+        editor,
+        () => getPrimaryTransforms?.() ?? hydra?.generator?.glslTransforms,
+        () => ({ midi: true, audio: hydra?.synth?.a, link }),
       );
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = storage?.get(STORAGE_KEY) !== "false";
+      label.append(checkbox, "Signature Assist");
+      getPanels?.().editorPreferences?.append(label);
+      let removeExtension = checkbox.checked ? editor.addExtension(extension) : null;
+      const update = () => {
+        if (storage && !storage.set(STORAGE_KEY, checkbox.checked)) {
+          checkbox.checked = Boolean(removeExtension);
+          return;
+        }
+        removeExtension?.();
+        removeExtension = checkbox.checked ? editor.addExtension(extension) : null;
+      };
+      checkbox.addEventListener("change", update);
+      return () => {
+        checkbox.removeEventListener("change", update);
+        label.remove();
+        removeExtension?.();
+      };
     },
   };
 }

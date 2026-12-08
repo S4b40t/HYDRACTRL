@@ -236,3 +236,124 @@ select:disabled {
   color: var(--text);
   user-select: text;
 }
+
+.settings-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#settings-categories {
+  display: flex;
+  flex: 0 0 clamp(112px, 25vw, 170px);
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+
+#settings-categories button {
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+  padding: 8px 10px;
+}
+
+#settings-categories button[aria-current="true"] {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.settings-layout main {
+  min-width: 0;
+}
+.card[data-app-controls] {
+  --color-bg-tertiary: var(--line-strong);
+  --color-text-secondary: var(--text-dim);
+  --color-text-primary: var(--text);
+}
+.card[data-app-controls] select {
+  max-width: 100%;
+}
+[data-app-controls] label > select {
+  margin-left: 8px;
+}
+.actions,
+.row {
+  flex-wrap: wrap;
+}
+
+.settings-category {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.midi-tabs,
+.midi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.midi-tabs {
+  margin-bottom: 12px;
+}
+.midi-tabs [aria-selected="true"] {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+.midi-mapping {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.midi-mapping > .midi-actions,
+.midi-articulation,
+.midi-conflict {
+  grid-column: 1 / -1;
+}
+.midi-binding {
+  font-family: var(--mono);
+  color: var(--text-dim);
+}
+.midi-articulation summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.midi-articulation form > div {
+  margin: 6px 0;
+}
+.midi-articulation form > button {
+  margin-right: 6px;
+}
+.midi-feedback {
+  color: var(--accent);
+}
+.midi-conflict {
+  color: var(--warn);
+}
+.midi-feedback:empty {
+  display: none;
+}
+#midi-device select,
+#midi-device .midi-actions,
+#midi-parameters .midi-actions {
+  margin-top: 6px;
+}
+#midi-parameters section {
+  margin-top: 12px;
+}
+
+.editor-preferences {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.editor-preferences input[type="checkbox"] {
+  margin-right: 8px;
+}

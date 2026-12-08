@@ -56,22 +56,41 @@ function fakeContents(url) {
       handlers["will-navigate"](event, target);
       return prevented;
     },
-    open: (target) => openHandler({ url: target }),
+    open: (target, frameName) => openHandler({ url: target, frameName }),
   };
 }
 
 describe("createSecurityPolicy", () => {
-  function setup() {
+  function setup(settingsPopup) {
     const opened = [];
     const denied = [];
     const policy = createSecurityPolicy({
       getServerUrl: () => "http://127.0.0.1:3000",
+      settingsPopup,
       shell: { openExternal: async (url) => opened.push(url) },
       desktopCapturer: { getSources: async () => [{ id: "screen:0", name: "Screen" }] },
       log: { warn: (m) => denied.push(m), info() {}, error() {} },
     });
     return { policy, opened, denied };
   }
+
+  test("the named settings popup needs the trusted editor and its exact route", () => {
+    const url = "http://127.0.0.1:3000/preferences/settings.html";
+    const main = fakeContents("http://127.0.0.1:3000/app");
+    const other = fakeContents("http://127.0.0.1:3000/output");
+    const preferences = { width: 710 };
+    const { policy } = setup((sender, target) =>
+      sender === main && target === url ? preferences : null,
+    );
+    policy.attachToContents(main);
+    policy.attachToContents(other);
+    expect(main.open(url, "HydractrlSettings")).toEqual({
+      action: "allow",
+      overrideBrowserWindowOptions: preferences,
+    });
+    expect(other.open(url, "HydractrlSettings")).toEqual({ action: "deny" });
+    expect(main.open("about:blank", "HydractrlSettings")).toEqual({ action: "deny" });
+  });
 
   test("keeps navigation inside the app and sends the rest to the browser", () => {
     const { policy, opened } = setup();

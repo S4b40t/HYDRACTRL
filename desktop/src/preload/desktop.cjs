@@ -7,7 +7,7 @@ const { contextBridge, ipcRenderer, sharedTexture, webUtils } = require("electro
 const STATE_CHANNEL = "desktop:state";
 const FOCUS_CHANNEL = "desktop:focus-section";
 
-if (location.protocol === "file:") {
+if (location.protocol === "file:" || location.pathname === "/preferences/settings.html") {
   contextBridge.exposeInMainWorld("hydractrlLinkSettings", {
     diagnostics: () => ipcRenderer.invoke("link:diagnostics"),
     configure: (link) => ipcRenderer.invoke("link:configure", link),
@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld("hydractrlDesktop", {
   restartOutput: () => invoke("desktop:restart-output"),
   updateSettings: (partial) => invoke("desktop:update-settings", partial),
   openSettings: (section) => invoke("desktop:open-settings", section),
+  settingsReady: () => invoke("desktop:settings-ready"),
   openLogs: () => invoke("desktop:open-logs"),
   openExternal: (url) => invoke("desktop:open-external", url),
   retryServer: () => invoke("desktop:retry-server"),

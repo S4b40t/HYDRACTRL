@@ -54,7 +54,7 @@ export function createAudioInputPlugin() {
       const audioInputs = ctx.audioInputs;
       const controls = ctx.getPanels?.().stats?.audioInput;
       if (!audioInputs || !controls) return;
-      const { select, status } = controls;
+      const { select, status, monitor } = controls;
 
       let inputs = [];
       let defaultLabel = "";
@@ -85,6 +85,13 @@ export function createAudioInputPlugin() {
         const text = audioInputStatus(state);
         status.textContent = text;
         status.style.display = text ? "block" : "none";
+        if (monitor) {
+          const label = state.listening
+            ? state.device?.label || defaultLabel || "listening"
+            : "inactive";
+          monitor.textContent = `Audio · ${state.error && !state.listening ? "input error" : label}`;
+          monitor.title = text;
+        }
       }
 
       async function refresh() {

@@ -458,15 +458,20 @@
     if (typeof target.select === "function") target.select();
   }
 
+  if (window.opener) {
+    window.opener.postMessage("hydractrl:settings-ready", window.location.origin);
+  }
   if (!api) {
-    document.body.innerHTML =
-      '<p class="hint" style="padding:20px">This page only works inside the HYDRACTRL desktop app.</p>';
+    document.querySelectorAll("[data-native]").forEach((card) => {
+      card.hidden = true;
+    });
     return;
   }
 
   bind();
-  api.onState(render);
-  api.onFocusSection(focusSection);
+  const unsubscribe = api.onState(render);
+  window.addEventListener("pagehide", unsubscribe, { once: true });
+  if (!window.opener) api.onFocusSection(focusSection);
   api
     .getState()
     .then((initial) => {

@@ -68,8 +68,8 @@ export function createDesktopOutputPlugin(options = {}) {
             ? window.hydractrlDesktop
             : undefined;
       if (!bridge) return;
-      const display = ctx.getPanels().stats?.display;
-      if (!display?.section?.parentNode) return;
+      const actions = ctx.getPanels().stats?.performanceActions;
+      if (!actions) return;
 
       const block = document.createElement("div");
       block.className = "desktop-output";
@@ -103,15 +103,9 @@ export function createDesktopOutputPlugin(options = {}) {
       actionButton.style.fontSize = "11px";
       actionButton.style.padding = "2px 8px";
 
-      const settingsButton = document.createElement("button");
-      settingsButton.textContent = "⚙";
-      settingsButton.title = "Output settings";
-      settingsButton.style.fontSize = "11px";
-      settingsButton.style.padding = "2px 6px";
-
-      row.append(dot, text, actionButton, settingsButton);
+      row.append(dot, text, actionButton);
       block.append(title, row);
-      display.section.parentNode.insertBefore(block, display.section);
+      actions.before(block);
 
       let lastError = null;
       function render(state) {
@@ -134,11 +128,7 @@ export function createDesktopOutputPlugin(options = {}) {
           .toggleOutput()
           .catch((error) => ctx.notify(`Output: ${error.message}`, { type: "error" }));
       };
-      const onSettings = () => {
-        bridge.openSettings().catch(() => {});
-      };
       actionButton.addEventListener("click", onAction);
-      settingsButton.addEventListener("click", onSettings);
 
       const unsubscribe = bridge.onState(render);
       bridge
@@ -151,7 +141,6 @@ export function createDesktopOutputPlugin(options = {}) {
         dispose() {
           unsubscribe();
           actionButton.removeEventListener("click", onAction);
-          settingsButton.removeEventListener("click", onSettings);
           block.remove();
         },
       };

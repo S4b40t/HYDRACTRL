@@ -10,7 +10,12 @@ import { chromium } from "playwright-core";
 const url = process.env.HYDRACTRL_URL || "http://127.0.0.1:3000";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
-  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  args: [
+    "--enable-unsafe-swiftshader",
+    "--use-angle=swiftshader",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+  ],
 });
 
 try {
@@ -68,32 +73,40 @@ try {
   const send = (bytes, input = genericId) =>
     page.evaluate(({ bytes, input }) => window.midiTest.send(input, bytes), { bytes, input });
   const scene = (target, name) =>
-    target.waitForFunction((value) => window.midiScene === value, name);
+    target.waitForFunction((value) => window.midiScene === value, name, { polling: 100 });
   const midiReady = () =>
     page.waitForFunction(() => window.midiManager?.isConnected() && window.hydractrl);
-  const openSystem = async () => {
-    if (!(await page.locator(".stats-midi").isVisible()))
-      await page.locator(".stats-toggle").click();
+  let settings;
+  const openMidi = async () => {
+    const opening = page.waitForEvent("popup");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    settings = await opening;
+    settings.on("dialog", (dialog) => dialog.accept());
+    await settings.getByRole("button", { name: "MIDI", exact: true }).click();
   };
+  const selectTab = (name) => settings.getByRole("tab", { name, exact: true }).click();
+  const mapping = (label) =>
+    settings.locator(".midi-mapping").filter({
+      has: settings.getByText(label, { exact: true }).and(settings.locator("strong")),
+    });
   const learn = async (label, message, release) => {
-    const row = page.getByText(label, { exact: true }).locator("..");
-    await row.getByRole("button", { name: "Learn", exact: true }).click();
+    await mapping(label).getByRole("button", { name: "Learn", exact: true }).click();
     await send(message);
     if (release) await send(release);
   };
-
   await page.goto(`${url}/app`);
   await midiReady();
   await scene(page, "First");
-  await openSystem();
-  await page.getByRole("combobox", { name: "MIDI input" }).selectOption("generic");
-  await page.getByText("MIDI mappings", { exact: true }).click();
-  await learn("Pending slot · Unassigned", [0xb0, 21, 127]);
-  await learn("Confirm pending slot · Unassigned", [0xb0, 22, 127], [0xb0, 22, 0]);
-  await learn("Next pending bank · Unassigned", [0x90, 100, 90], [0x80, 100, 0]);
-  await learn("Previous pending bank · Unassigned", [0xb0, 21, 127], [0xb0, 21, 0]);
-  await page.getByText("Already assigned to Pending slot.", { exact: true }).waitFor();
-  await learn("First · Unassigned", [0xb0, 31, 100]);
+  await openMidi();
+  await settings.getByRole("combobox", { name: "MIDI input" }).selectOption("generic");
+  await selectTab("Navigation");
+  await learn("Scene selector", [0xb0, 21, 127]);
+  await learn("Confirm scene", [0xb0, 22, 127], [0xb0, 22, 0]);
+  await learn("Next bank", [0x90, 100, 90], [0x80, 100, 0]);
+  await learn("Previous bank", [0xb0, 21, 127], [0xb0, 21, 0]);
+  await settings.getByText("Already assigned to Pending slot.", { exact: true }).waitFor();
+  await selectTab("Parameters");
+  await learn("First", [0xb0, 31, 100]);
 
   const head = await context.newPage();
   const outputSocket = head.waitForEvent("websocket", (socket) =>
@@ -133,7 +146,7 @@ try {
   assert.equal(await head.evaluate(() => window.midiRuns), initialOutputRuns + 1);
   assert.equal(await head.locator(".pending-slot-indicator").count(), 0);
 
-  await learn("Other · Unassigned", [0xb0, 31, 100]);
+  await learn("Other", [0xb0, 31, 100]);
   await send([0xb0, 31, 127]);
   assert.equal(await page.evaluate(() => window.midiValue()), 3);
   await send([0xb0, 31, 64]);
@@ -199,11 +212,15 @@ try {
 
   genericId = "generic-new-session";
   await page.evaluate((id) => localStorage.setItem("smoke-input-id", id), genericId);
+  await settings.close();
   await page.reload();
   await midiReady();
   await scene(page, "First");
-  await openSystem();
-  assert.equal(await page.getByRole("combobox", { name: "MIDI input" }).inputValue(), genericId);
+  await openMidi();
+  assert.equal(
+    await settings.getByRole("combobox", { name: "MIDI input" }).inputValue(),
+    genericId,
+  );
   assert.equal(await page.evaluate(() => window.midiManager.getNavigation().slot.number), 21);
   assert.equal(
     await page.evaluate(() => window.midiManager.getParameterMappings()[0].binding.number),
@@ -213,14 +230,17 @@ try {
   await scene(page, "Last");
 
   await page.evaluate((id) => window.midiTest.connection(id, "disconnected"), genericId);
-  await page.getByText("MIDI · Selected input unavailable", { exact: true }).waitFor();
+  await settings.getByText("Selected input unavailable", { exact: true }).waitFor();
   await send([0x90, 71, 100], "nano");
   assert.equal(await page.evaluate(() => window.midiScene), "Last");
   await page.evaluate((id) => window.midiTest.connection(id, "connected"), genericId);
-  await page.getByText("MIDI · Performance controller", { exact: true }).waitFor();
+  await settings
+    .locator("#midi-device p")
+    .getByText("Performance controller", { exact: true })
+    .waitFor();
   await send([0x90, 48, 100]);
   await scene(page, "First");
-  await page.getByRole("combobox", { name: "MIDI input" }).selectOption("nano");
+  await settings.getByRole("combobox", { name: "MIDI input" }).selectOption("nano");
   await send([0x90, 71, 100], "nano");
   await scene(page, "Nano");
   assert.deepEqual(
@@ -243,17 +263,18 @@ try {
     },
     { setup, sketch },
   );
+  await settings.close();
   await page.reload();
   await midiReady();
-  await openSystem();
-  await page.getByRole("combobox", { name: "MIDI input" }).selectOption(genericId);
+  await openMidi();
+  await settings.getByRole("combobox", { name: "MIDI input" }).selectOption(genericId);
   await send([0x90, 49, 100]);
   await scene(page, "Easing diagnostic");
   await scene(head, "Easing diagnostic");
-  await page.getByText("MIDI mappings", { exact: true }).click();
+  await selectTab("Parameters");
   const labels = ["Linear", "Smoothstep", "Ease in", "Ease out", "Ease out power 4", "Elastic"];
   for (const [index, label] of labels.entries()) {
-    await learn(`${label} · Unassigned`, [0xb0, 40 + index, 0]);
+    await learn(label, [0xb0, 40 + index, 0]);
   }
 
   // Hold both transition clocks still while the numeric target is delivered.
@@ -309,18 +330,18 @@ try {
   assert.deepEqual(await values(page), Array(6).fill(0.2));
   assert.deepEqual(await values(head), Array(6).fill(0.2));
 
-  const articulation = () => page.getByText("Linear · CC 40 · Ch 1", { exact: true }).locator("..");
+  const articulation = () => mapping("Linear");
   await articulation().getByText("Articulation", { exact: true }).click();
-  const attack = () => page.getByRole("spinbutton", { name: "Linear attack duration (ms)" });
-  const release = () => page.getByRole("spinbutton", { name: "Linear release duration (ms)" });
-  const attackEase = () => page.getByRole("combobox", { name: "Linear attack easing" });
-  const releaseEase = () => page.getByRole("combobox", { name: "Linear release easing" });
+  const attack = () => settings.getByRole("spinbutton", { name: "Linear attack duration (ms)" });
+  const release = () => settings.getByRole("spinbutton", { name: "Linear release duration (ms)" });
+  const attackEase = () => settings.getByRole("combobox", { name: "Linear attack easing" });
+  const releaseEase = () => settings.getByRole("combobox", { name: "Linear release easing" });
   await attack().fill("800");
   await release().fill("0");
   await attackEase().selectOption("easeIn");
   await releaseEase().selectOption("easeOut");
   await articulation().getByRole("button", { name: "Save articulation" }).click();
-  await page.getByText("Saved articulation for Linear.", { exact: true }).waitFor();
+  await settings.getByText("Saved articulation for Linear.", { exact: true }).waitFor();
   await send([0xb0, 40, 25]);
   const expectLinearTarget = (target) =>
     outputSocket.then((socket) =>
@@ -344,12 +365,13 @@ try {
   assert.equal((await values(page))[0], 0);
   assert.equal((await values(head))[0], 0);
 
+  await settings.close();
   await page.reload();
   await midiReady();
-  await openSystem();
+  await openMidi();
   await send([0x90, 49, 100]);
   await scene(page, "Easing diagnostic");
-  await page.getByText("MIDI mappings", { exact: true }).click();
+  await selectTab("Parameters");
   await articulation().getByText("Articulation", { exact: true }).click();
   assert.equal(await attack().inputValue(), "800");
   assert.equal(await release().inputValue(), "0");

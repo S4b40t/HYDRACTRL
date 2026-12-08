@@ -9,9 +9,11 @@ import { normalizeParameterMappings } from "./client/core/parameterMappings.js";
 import {
   CONFIRM_DELAYS,
   CONFIRM_DELAY_KEY,
-  DEFAULT_CONFIRM_DELAY,
+  CONFIRM_MODE_KEY,
   createSceneConfirmation,
+  readConfirmationPreferences,
 } from "./client/core/sceneConfirmation.js";
+import { describeSceneBank } from "./client/core/sceneMetadata.js";
 import { trackPointerDrag } from "./utils/Draggable.js";
 import { loadPanelPosition, savePanelPosition } from "./utils/PanelStorage.js";
 
@@ -302,6 +304,14 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   pendingIndicator.style.fontSize = "11px";
   pendingIndicator.setAttribute("role", "status");
   titleContainer.appendChild(pendingIndicator);
+  const confirmButton = document.createElement("button");
+  confirmButton.type = "button";
+  confirmButton.className = "confirm-slot-button";
+  confirmButton.textContent = "Confirm scene";
+  confirmButton.hidden = true;
+  confirmButton.addEventListener("pointerdown", (event) => event.stopPropagation());
+  confirmButton.addEventListener("click", () => void selection.confirm());
+  titleContainer.append(confirmButton);
 
   // Create the clear button
   const clearBtn = document.createElement("div");
@@ -349,18 +359,35 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   let recallTarget = null;
   let directRecallRevision = 0;
   const navigationStorage = createSafeStorage();
-  const savedDelay = Number(navigationStorage.get(CONFIRM_DELAY_KEY));
-  let confirmationDelay = CONFIRM_DELAYS.includes(savedDelay) ? savedDelay : DEFAULT_CONFIRM_DELAY;
+  const confirmation = readConfirmationPreferences(navigationStorage);
   const selection = createSceneConfirmation({
     getActive: () => recallTarget ?? { bank: currentBank, slot: activeSlotIndex },
-    getDelay: () => confirmationDelay,
+    getDelay: () => confirmation.delay,
+    getMode: () => confirmation.mode,
     recall: recallPending,
     onChange: updateNavigation,
   });
 
   const getStorageKey = slotStorageKey;
   const parameterStorage = createSlotParameterStorage(createSafeStorage());
+  const sceneMetadata = new Map();
   let editorSlot = null;
+
+  function getBankMetadata(bank) {
+    if (!sceneMetadata.has(bank)) {
+      sceneMetadata.set(
+        bank,
+        describeSceneBank(bank, (slot) => {
+          const key = getStorageKey(bank, slot);
+          return {
+            code: navigationStorage.get(key),
+            thumbnail: navigationStorage.get(`${key}-thumbnail`),
+          };
+        }),
+      );
+    }
+    return sceneMetadata.get(bank);
+  }
 
   function storeImportedSlot(bank, slot, decodedCode) {
     const location = { bank, slot: slot.slotIndex };
@@ -428,6 +455,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   function updateNavigation() {
     const pending = selection.getPending();
     pendingIndicator.hidden = !pending;
+    confirmButton.hidden = !pending;
     pendingIndicator.textContent = pending
       ? `Pending Bank ${pending.bank + 1} · Scene ${pending.slot + 1}`
       : "";
@@ -539,6 +567,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   // Function to update the dots to reflect which banks have content
   function updateBankDots() {
+    sceneMetadata.clear();
     for (let i = 0; i < 4; i++) {
       if (i === currentBank) {
         // Active bank is white (or the theme's contrast color)
@@ -555,6 +584,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       }
     }
     notifyChange();
+    updateNavigation();
+    options.onMetadataChange?.();
   }
 
   // Function to switch bank, landing on `slot` (the first one unless told)
@@ -761,6 +792,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
         // Reload thumbnails for current bank after purging
         loadAllSlotsForCurrentBank();
+        sceneMetadata.clear();
+        updateNavigation();
         return true; // Thumbnails were purged
       }
 
@@ -845,6 +878,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
               thumbnailElement.style.backgroundImage = `url(${thumbnail})`;
             }
           }
+          sceneMetadata.delete(targetBankIndex);
+          updateNavigation();
         });
       }, 300); // Longer delay (300ms) to allow for rendering
     } catch (error) {
@@ -1455,17 +1490,27 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     getBank: () => currentBank,
     getState,
     getEditorSlot: () => editorSlot,
+    getBankMetadata,
+    setPendingDestination: selection.select,
     setPendingSlot,
     setPendingBank,
     cyclePendingBank,
     confirmPendingSlot: selection.confirm,
     clearPending: selection.clear,
-    getConfirmationDelay: () => confirmationDelay,
+    getConfirmationMode: () => confirmation.mode,
+    setConfirmationMode(mode) {
+      if (!["automatic", "manual"].includes(mode) || mode === confirmation.mode) return true;
+      if (!navigationStorage.set(CONFIRM_MODE_KEY, mode)) return false;
+      confirmation.mode = mode;
+      selection.cancelTimer();
+      return true;
+    },
+    getConfirmationDelay: () => confirmation.delay,
     setConfirmationDelay(seconds) {
-      if (!CONFIRM_DELAYS.includes(seconds) || seconds === confirmationDelay) return true;
+      if (!CONFIRM_DELAYS.includes(seconds) || seconds === confirmation.delay) return true;
       if (!navigationStorage.set(CONFIRM_DELAY_KEY, seconds)) return false;
-      confirmationDelay = seconds;
-      selection.restart();
+      confirmation.delay = seconds;
+      selection.reschedule();
       return true;
     },
     setNavigationView(view) {

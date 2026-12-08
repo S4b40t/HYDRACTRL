@@ -12,7 +12,7 @@ export function linkSenderRole(event, { editor, primary, settings, serverUrl, se
     const page = new URL(senderFrame.url);
     if (sender === settings) {
       page.hash = "";
-      return page.href === settingsUrl ? "settings" : null;
+      return [settingsUrl, settingsPageUrl(serverUrl)].includes(page.href) ? "settings" : null;
     }
     if (!serverUrl || page.origin !== new URL(serverUrl).origin) return null;
     if (sender === editor && ["/", "/app"].includes(page.pathname)) return "editor";
@@ -78,3 +78,4 @@ export function registerLinkIpc({ ipcMain, getWindows, service, configure, clipb
     return true;
   });
 }
+import { settingsPageUrl } from "./windows.js";

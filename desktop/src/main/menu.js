@@ -109,7 +109,7 @@ export function buildMenuTemplate({ platform, appName, state, actions }) {
         ? [{ label: "Ableton Link…", click: () => actions.openSettings("link") }]
         : []),
       {
-        label: "Output Settings…",
+        label: "HYDRACTRL Settings…",
         accelerator: "CmdOrCtrl+,",
         click: () => actions.openSettings(),
       },

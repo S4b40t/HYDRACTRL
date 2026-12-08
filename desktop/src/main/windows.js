@@ -9,6 +9,10 @@ import { MIN_WINDOW_SIZE, sanitizeBounds } from "./windowState.js";
 
 const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 60000;
+const SETTINGS_PATH = "/preferences/settings.html";
+
+export const settingsPageUrl = (serverUrl) =>
+  serverUrl ? new URL(SETTINGS_PATH, serverUrl).href : null;
 
 function debounce(fn, wait) {
   let timer = null;
@@ -47,6 +51,8 @@ export function createWindowManager({
 }) {
   let mainWindow = null;
   let settingsWindow = null;
+  let unifiedSettingsReady = false;
+  let unifiedSettingsWindow = false;
   let view = "none";
   let appUrl = null;
   let crashTimes = [];
@@ -59,6 +65,45 @@ export function createWindowManager({
     backgroundThrottling: false,
     spellcheck: false,
   };
+
+  function settingsOptions() {
+    return {
+      width: 710,
+      height: 740,
+      minWidth: 480,
+      minHeight: 480,
+      parent: isLive(mainWindow) ? mainWindow : undefined,
+      title: "HYDRACTRL Settings",
+      backgroundColor: "#1e1e1e",
+      autoHideMenuBar: true,
+      icon: platform === "linux" ? iconPath : undefined,
+      webPreferences,
+    };
+  }
+
+  function settingsPopup(contents, url) {
+    if (!isLive(mainWindow) || contents !== mainWindow.webContents || view !== "app") return null;
+    return url === settingsPageUrl(appUrl) ? settingsOptions() : null;
+  }
+
+  function trackSettings(window, initialUrl) {
+    settingsWindow = window;
+    unifiedSettingsWindow = Boolean(initialUrl);
+    window.on("page-title-updated", (event) => event.preventDefault());
+    window.webContents.on("will-navigate", (event, url) => {
+      if (!initialUrl || initialUrl !== url) event.preventDefault();
+    });
+    window.webContents.on("did-finish-load", () => {
+      if (window.webContents.getURL() === initialUrl) initialUrl = null;
+    });
+    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    window.once("closed", () => {
+      if (settingsWindow === window) settingsWindow = null;
+    });
+    window.webContents.on("render-process-gone", (_event, details) => {
+      log.error(`settings renderer gone: ${details.reason} (exit code ${details.exitCode})`);
+    });
+  }
 
   function isLive(win) {
     return Boolean(win && !win.isDestroyed());
@@ -132,6 +177,11 @@ export function createWindowManager({
 
     let navigation = null;
     mainWindow.webContents.on("did-create-window", (child, { frameName, url }) => {
+      if (frameName === "HydractrlSettings" && url === settingsPageUrl(appUrl)) {
+        if (isLive(settingsWindow)) settingsWindow.destroy();
+        trackSettings(child, url);
+        return;
+      }
       if (frameName !== "HydractrlNavigation" || !["", "about:blank"].includes(url)) return;
       if (isLive(navigation)) navigation.destroy();
       navigation = child;
@@ -163,7 +213,9 @@ export function createWindowManager({
 
     mainWindow.webContents.on("did-start-navigation", (details) => {
       if (details?.isMainFrame && !details.isSameDocument) {
+        unifiedSettingsReady = false;
         if (isLive(navigation)) navigation.destroy();
+        if (isLive(settingsWindow)) settingsWindow.destroy();
         onMainPageChange();
       }
     });
@@ -177,6 +229,7 @@ export function createWindowManager({
     });
 
     mainWindow.webContents.on("render-process-gone", (_event, details) => {
+      unifiedSettingsReady = false;
       log.error(`interface renderer gone: ${details.reason} (exit code ${details.exitCode})`);
       onMainPageChange();
       const now = Date.now();
@@ -204,43 +257,43 @@ export function createWindowManager({
   }
 
   function openSettings(section) {
+    if (
+      isLive(mainWindow) &&
+      unifiedSettingsReady &&
+      (!isLive(settingsWindow) || unifiedSettingsWindow)
+    ) {
+      mainWindow.webContents.send("desktop:focus-section", section);
+      return settingsWindow;
+    }
     if (isLive(settingsWindow)) {
       settingsWindow.focus();
       if (section) settingsWindow.webContents.send("desktop:focus-section", section);
       return settingsWindow;
     }
-    settingsWindow = new BrowserWindow({
-      width: 540,
-      height: 760,
-      minWidth: 460,
-      minHeight: 520,
-      parent: isLive(mainWindow) ? mainWindow : undefined,
-      show: false,
-      title: "Output Settings",
-      backgroundColor: "#1e1e1e",
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      autoHideMenuBar: true,
-      icon: platform === "linux" ? iconPath : undefined,
-      webPreferences,
-    });
+    trackSettings(new BrowserWindow({ ...settingsOptions(), show: false }));
     settingsWindow.once("ready-to-show", () => {
       if (isLive(settingsWindow)) settingsWindow.show();
     });
-    settingsWindow.on("page-title-updated", (event) => event.preventDefault());
     settingsWindow
       .loadFile(join(rendererDir, "settings.html"), { hash: section || "" })
       .catch((error) => log.error(`could not open settings: ${error.message}`));
-    settingsWindow.on("close", () => log.info("settings window closing"));
-    settingsWindow.on("closed", () => {
-      log.info("settings window closed");
-      settingsWindow = null;
-    });
-    settingsWindow.webContents.on("render-process-gone", (_event, details) => {
-      log.error(`settings renderer gone: ${details.reason} (exit code ${details.exitCode})`);
-    });
     return settingsWindow;
+  }
+
+  function settingsReady(contents, frame) {
+    if (
+      !isLive(mainWindow) ||
+      contents !== mainWindow.webContents ||
+      frame !== contents.mainFrame ||
+      view !== "app"
+    )
+      return false;
+    const page = new URL(frame.url);
+    if (page.origin !== new URL(appUrl).origin || !["/", "/app"].includes(page.pathname)) {
+      return false;
+    }
+    unifiedSettingsReady = true;
+    return true;
   }
 
   function broadcast(channel, payload) {
@@ -274,6 +327,8 @@ export function createWindowManager({
     loadApp,
     reloadApp,
     openSettings,
+    settingsPopup,
+    settingsReady,
     broadcast,
     isTrustedSender,
     focusMain,

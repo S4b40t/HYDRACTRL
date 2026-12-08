@@ -167,7 +167,7 @@ export function createBreakoutPlugin() {
       }
 
       function resetButton() {
-        display.breakoutButton.textContent = "Open";
+        display.breakoutButton.textContent = "Open Breakout";
         display.breakoutButton.style.backgroundColor = "";
       }
 
@@ -210,7 +210,7 @@ export function createBreakoutPlugin() {
           await ctx.runCodeOn(hydra);
           if (window.breakoutWindow !== breakoutWindow) return false;
 
-          display.breakoutButton.textContent = "Close";
+          display.breakoutButton.textContent = "Close Breakout";
           display.breakoutButton.style.backgroundColor = "rgba(255, 120, 120, 0.3)";
 
           ctx.events.emit("breakout:opened", { width, height });

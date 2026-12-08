@@ -69,7 +69,7 @@ export function isTrustedUrl(url, origins) {
   }
 }
 
-export function createSecurityPolicy({ getServerUrl, shell, desktopCapturer, log }) {
+export function createSecurityPolicy({ getServerUrl, shell, desktopCapturer, log, settingsPopup }) {
   const origins = () => serverOrigins(getServerUrl());
 
   function openExternally(url) {
@@ -120,7 +120,13 @@ export function createSecurityPolicy({ getServerUrl, shell, desktopCapturer, log
       event.preventDefault();
     });
 
-    contents.setWindowOpenHandler(({ url }) => {
+    contents.setWindowOpenHandler(({ url, frameName }) => {
+      if (frameName === "HydractrlSettings") {
+        const options = settingsPopup?.(contents, url);
+        return options
+          ? { action: "allow", overrideBrowserWindowOptions: options }
+          : { action: "deny" };
+      }
       if (isTrustedUrl(url, origins())) {
         // The breakout window and any same-origin popup: a plain child window
         return {

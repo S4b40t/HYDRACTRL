@@ -7,7 +7,7 @@ export function createAbletonLinkPlugin(link) {
     setup(ctx) {
       const desktop = window.hydractrlDesktop;
       if (!link || !desktop) return;
-      const anchor = ctx.getPanels().stats?.display?.section;
+      const anchor = ctx.getPanels().stats?.performanceActions;
       const button = document.createElement("button");
       button.textContent = "Link Test Scene";
       button.hidden = true;
@@ -17,7 +17,7 @@ export function createAbletonLinkPlugin(link) {
         ctx.runCode();
       };
       button.addEventListener("click", load);
-      anchor?.before(button);
+      anchor?.append(button);
       let disposed = false;
       desktop
         .getState()
