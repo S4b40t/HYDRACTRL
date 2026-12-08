@@ -309,6 +309,99 @@
 
 }
 
+/* Amber Terminal: high-contrast performance palette. */
+.theme-amber-terminal {
+  --color-bg-primary: #080706;
+  --color-bg-secondary: rgba(23, 18, 11, 0.9);
+  --color-bg-secondary-rgb: 23, 18, 11;
+  --color-bg-tertiary: rgba(40, 32, 21, 0.9);
+  --color-bg-tertiary-rgb: 40, 32, 21;
+  --color-bg-editor: rgba(16, 13, 8, 0.9);
+  --color-bg-editor-rgb: 16, 13, 8;
+  --color-text-primary: #fff4d6;
+  --color-text-secondary: #e6ca91;
+  --color-text-editor: #fff4d6;
+  --color-button-bg: #302418;
+  --color-button-hover: #3e2e1b;
+  --color-button-active: #4c3822;
+  --color-panel-shadow: rgba(0, 0, 0, 0.55);
+  --color-panel-blur: 5px;
+  --color-accent: #ffbe55;
+  --color-on-accent: #080706;
+  --color-flash: rgba(255, 190, 85, 0.3);
+  --color-stat-value: #fff4d6;
+  --color-contrast-rgb: 255, 244, 214;
+  --color-midi-active: #76f5a3;
+  --color-midi-idle: #e6ca91;
+  --color-success: #76f5a3;
+  --color-error: #ff8888;
+  --color-perf-good: #76f5a3;
+  --color-perf-medium: #ffc800;
+  --color-perf-poor: #ff8888;
+}
+
+/* Arctic Signal: high-contrast performance palette. */
+.theme-arctic-signal {
+  --color-bg-primary: #050b10;
+  --color-bg-secondary: rgba(16, 27, 36, 0.9);
+  --color-bg-secondary-rgb: 16, 27, 36;
+  --color-bg-tertiary: rgba(28, 44, 56, 0.9);
+  --color-bg-tertiary-rgb: 28, 44, 56;
+  --color-bg-editor: rgba(8, 19, 27, 0.9);
+  --color-bg-editor-rgb: 8, 19, 27;
+  --color-text-primary: #f0fbff;
+  --color-text-secondary: #b8e6f5;
+  --color-text-editor: #f0fbff;
+  --color-button-bg: #223341;
+  --color-button-hover: #2a3d4d;
+  --color-button-active: #324657;
+  --color-panel-shadow: rgba(0, 0, 0, 0.55);
+  --color-panel-blur: 5px;
+  --color-accent: #69dfff;
+  --color-on-accent: #050b10;
+  --color-flash: rgba(105, 223, 255, 0.3);
+  --color-stat-value: #f0fbff;
+  --color-contrast-rgb: 240, 251, 255;
+  --color-midi-active: #76f5a3;
+  --color-midi-idle: #b8e6f5;
+  --color-success: #76f5a3;
+  --color-error: #ff8888;
+  --color-perf-good: #76f5a3;
+  --color-perf-medium: #ffc800;
+  --color-perf-poor: #ff8888;
+}
+
+/* Violet Pulse: high-contrast performance palette. */
+.theme-violet-pulse {
+  --color-bg-primary: #0c0712;
+  --color-bg-secondary: rgba(26, 18, 36, 0.9);
+  --color-bg-secondary-rgb: 26, 18, 36;
+  --color-bg-tertiary: rgba(43, 28, 59, 0.9);
+  --color-bg-tertiary-rgb: 43, 28, 59;
+  --color-bg-editor: rgba(17, 11, 25, 0.9);
+  --color-bg-editor-rgb: 17, 11, 25;
+  --color-text-primary: #fff4ff;
+  --color-text-secondary: #e6c5fa;
+  --color-text-editor: #fff4ff;
+  --color-button-bg: #30213f;
+  --color-button-hover: #3c2a4f;
+  --color-button-active: #49345d;
+  --color-panel-shadow: rgba(0, 0, 0, 0.55);
+  --color-panel-blur: 5px;
+  --color-accent: #e7a5ff;
+  --color-on-accent: #0c0712;
+  --color-flash: rgba(231, 165, 255, 0.3);
+  --color-stat-value: #fff4ff;
+  --color-contrast-rgb: 255, 244, 255;
+  --color-midi-active: #76f5a3;
+  --color-midi-idle: #e6c5fa;
+  --color-success: #76f5a3;
+  --color-error: #ff8888;
+  --color-perf-good: #76f5a3;
+  --color-perf-medium: #ffc800;
+  --color-perf-poor: #ff8888;
+}
+
 * {
   margin: 0;
   padding: 0;
