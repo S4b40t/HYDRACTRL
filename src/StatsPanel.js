@@ -257,6 +257,7 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
   const themeSelector = document.createElement("div");
   themeSelector.style.display = "flex";
   themeSelector.style.gap = "6px";
+  themeSelector.style.flexWrap = "wrap";
   themeSelector.style.padding = "2px";
 
   // Define themes with primary, secondary, tertiary background colors and text colors
@@ -312,6 +313,39 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
       textSecondary: "#5a3d70",
       swatch: ["#fff8e7", "#ffd60a", "#ff3d9a", "#00c2b8", "#1a1423"],
       className: "theme-nineties-pop",
+    },
+    {
+      name: "amber-terminal",
+      label: "Amber Terminal",
+      bgPrimary: "#080706",
+      bgSecondary: "rgba(23, 18, 11, 0.9)",
+      bgTertiary: "rgba(40, 32, 21, 0.9)",
+      textPrimary: "#fff4d6",
+      textSecondary: "#e6ca91",
+      swatch: ["#080706", "#17120b", "#282015", "#fff4d6", "#ffbe55"],
+      className: "theme-amber-terminal",
+    },
+    {
+      name: "arctic-signal",
+      label: "Arctic Signal",
+      bgPrimary: "#050b10",
+      bgSecondary: "rgba(16, 27, 36, 0.9)",
+      bgTertiary: "rgba(28, 44, 56, 0.9)",
+      textPrimary: "#f0fbff",
+      textSecondary: "#b8e6f5",
+      swatch: ["#050b10", "#101b24", "#1c2c38", "#f0fbff", "#69dfff"],
+      className: "theme-arctic-signal",
+    },
+    {
+      name: "violet-pulse",
+      label: "Violet Pulse",
+      bgPrimary: "#0c0712",
+      bgSecondary: "rgba(26, 18, 36, 0.9)",
+      bgTertiary: "rgba(43, 28, 59, 0.9)",
+      textPrimary: "#fff4ff",
+      textSecondary: "#e6c5fa",
+      swatch: ["#0c0712", "#1a1224", "#2b1c3b", "#fff4ff", "#e7a5ff"],
+      className: "theme-violet-pulse",
     },
   ];
 
@@ -959,15 +993,8 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
   document.body.appendChild(panel);
 
   // Apply saved theme
-  if (savedTheme !== "default") {
-    const themeClassMap = {
-      light: "theme-light",
-      dark: "theme-dark",
-      "neon-eighties": "theme-neon-eighties",
-      "nineties-pop": "theme-nineties-pop",
-    };
-    if (themeClassMap[savedTheme]) document.body.classList.add(themeClassMap[savedTheme]);
-  }
+  const savedThemeClass = themes.find((theme) => theme.name === savedTheme)?.className;
+  if (savedThemeClass) document.body.classList.add(savedThemeClass);
 
   // Add window resize event listener to ensure panel stays on screen
   window.addEventListener("resize", () => {
