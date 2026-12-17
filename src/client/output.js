@@ -72,7 +72,7 @@ function clearStatus() {
   statusElement()?.remove();
 }
 
-async function initHydra(signal) {
+async function initHydra(signal, probe) {
   const container = document.getElementById("hydra-canvas");
   const canvas = document.createElement("canvas");
   canvas.width = window.innerWidth || 1280;
@@ -83,7 +83,9 @@ async function initHydra(signal) {
   const hydraModule = await import("hydra-synth");
   if (signal.aborted) return null;
   const HydraSynth = hydraModule.default || hydraModule;
-  const hydra = audioInputs.attach(() => new HydraSynth({ canvas, ...HYDRA_OPTIONS }));
+  const hydra = probe
+    ? new HydraSynth({ canvas, ...HYDRA_OPTIONS, detectAudio: false })
+    : audioInputs.attach(() => new HydraSynth({ canvas, ...HYDRA_OPTIONS }));
 
   window.addEventListener(
     "resize",
@@ -117,10 +119,21 @@ async function init() {
     { signal: events.signal },
   );
   try {
-    hydra = await initHydra(events.signal);
+    const options = new URLSearchParams(window.location.search);
+    const probe = options.has("dual-probe");
+    const probeMetrics = probe || options.has("probe-metrics");
+    let renderTicks = 0;
+    hydra = await initHydra(events.signal, probe);
     if (!hydra || events.signal.aborted) return;
     window.mainHydra = hydra;
-    renderLoop = createRenderLoop((dt) => hydra.tick(dt));
+    renderLoop = createRenderLoop(
+      probeMetrics
+        ? (dt) => {
+            hydra.tick(dt);
+            renderTicks += 1;
+          }
+        : (dt) => hydra.tick(dt),
+    );
     renderLoop.start();
 
     const { P5Wrapper } = await import("./p5-wrapper.ts");
@@ -137,9 +150,26 @@ async function init() {
     document.addEventListener("keydown", resumeAudio, { signal: events.signal });
 
     let hasRunSketch = false;
-    const options = new URLSearchParams(window.location.search);
-    const primary = options.has("primary");
-    if (primary && options.has("alpha")) document.documentElement.classList.add("output-alpha");
+    const primary = options.has("primary") && !probe;
+    if ((primary || probe) && options.has("alpha")) {
+      document.documentElement.classList.add("output-alpha");
+    }
+    // The feasibility probe has an independent render loop and no controller socket.
+    if (probe) {
+      const result = await executeSketch(hydra, {
+        main: `
+        solid(0, 0.8, 0, 1).out(o2)
+        src(o2).blend(src(o3), 0.5).out(o3)
+        solid(0, 0, 0, 0)
+          .layer(src(o3).mask(shape(3, 0.35, 0.008).rotate(() => time * 0.8)))
+          .out(o0)
+      `,
+      });
+      if (!result.success) throw new Error(result.message);
+      clearStatus();
+      window.hydractrlOutput = { hydra, renderTicks: () => renderTicks };
+      return;
+    }
     if (primary) installLinkClient(window);
     const primaryRunner = primary ? createPrimaryRunner({ hydra }) : null;
 
@@ -282,6 +312,7 @@ async function init() {
       codeOverlay: () => ({ ...overlaySettings, shown: codeOverlay.isShown() }),
       audioInput: () => audioInputs.getState(),
       sampleAudioMonitor: () => audioInputs.sampleMonitor(),
+      ...(probeMetrics ? { renderTicks: () => renderTicks } : {}),
     };
 
     const available = await detectOutputServer();

@@ -49,6 +49,7 @@ export function createOutputManager({
   availability,
   getRendererUrl,
   getSettings,
+  getOutputPath = ({ includeAlpha }) => `/output?primary${includeAlpha ? "&alpha" : ""}`,
   onStatus = () => {},
   onPreviewClosed = () => {},
   linkPreload = null,
@@ -269,7 +270,7 @@ export function createOutputManager({
         frameRate: settings.frameRate,
         includeAlpha: settings.includeAlpha,
         // The output that runs the interface's sketches itself
-        rendererUrl: `${url}/output?primary${settings.includeAlpha ? "&alpha" : ""}`,
+        rendererUrl: `${url}${getOutputPath(settings)}`,
         preview: { enabled: settings.preview, title: "HYDRACTRL Output Preview" },
         webPreferences: {
           backgroundThrottling: false,
@@ -418,6 +419,7 @@ export function createOutputManager({
     applySettings,
     setMirrorTarget,
     getStatus,
+    getProbeCounters: () => bridge?.readProbeCounters?.() ?? null,
     getPrimaryContents: () => bridge?.renderWindow?.webContents ?? null,
     dispose,
   };

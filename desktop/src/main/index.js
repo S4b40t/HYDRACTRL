@@ -38,6 +38,11 @@ import {
   resolvePaths,
   serverCommand,
 } from "./config.js";
+import {
+  PROBE_A_NAME,
+  createDualOutputProbe,
+  createInstrumentedBridge,
+} from "./dualOutputProbe.js";
 import { IPC, registerIpc } from "./ipc.js";
 import { registerLinkIpc } from "./linkIpc.js";
 import { createLinkService } from "./linkService.js";
@@ -131,6 +136,8 @@ function main(portable) {
 
   let serverManager = null;
   let outputManager = null;
+  let outputProbe = null;
+  const dualProbe = process.platform === "win32" && app.commandLine.hasSwitch("dual-output-poc");
   const helperPath = packaged
     ? join(
         process.resourcesPath,
@@ -213,6 +220,11 @@ function main(portable) {
         ? outputManager.getStatus()
         : { available: false, protocol: null, state: "stopped", unavailableReason: "loading" },
       settings: settingsStore.get(),
+      ...(outputProbe
+        ? {
+            dualOutputProbe: { a: outputManager?.getProbeCounters(), b: outputProbe.status() },
+          }
+        : {}),
       linkAvailable: Boolean(linkExecutable),
       media: getMediaState(),
       presets: RESOLUTION_PRESETS,
@@ -222,11 +234,13 @@ function main(portable) {
 
   function refreshMenu() {
     const state = getAppState();
+    const probe = state.dualOutputProbe?.b;
     const signature = JSON.stringify([
       state.output.state,
       state.output.available,
       state.server.url,
       state.settings,
+      probe && [probe.state, probe.width, probe.height, probe.frameRate],
     ]);
     if (signature === lastMenuSignature) return;
     lastMenuSignature = signature;
@@ -236,6 +250,7 @@ function main(portable) {
       state,
       actions: menuActions,
     });
+    if (outputProbe) template.push(outputProbe.menu());
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   }
 
@@ -255,7 +270,10 @@ function main(portable) {
       if (changed.includes("link.enabled") || changed.includes("link.quantum")) {
         link.configure(settings.link);
       }
-      if (outputManager) await outputManager.applySettings(settings.output, changed);
+      if (outputManager) {
+        const output = dualProbe ? { ...settings.output, name: PROBE_A_NAME } : settings.output;
+        await outputManager.applySettings(output, changed);
+      }
       // The server we spawned switches folders straight away; one started
       // later gets the folder in its environment
       if (changed.includes("media.folder")) {
@@ -399,7 +417,12 @@ function main(portable) {
     }
     try {
       const module = await import("@napolab/texture-bridge-renderer");
-      return { available: true, protocol, reason: null, createBridge: module.createTextureBridge };
+      let createBridge = module.createTextureBridge;
+      if (dualProbe) {
+        const { TextureSender } = await import("@napolab/texture-bridge-core");
+        createBridge = createInstrumentedBridge(module.createTextureBridgeWith, TextureSender);
+      }
+      return { available: true, protocol, reason: null, createBridge };
     } catch (error) {
       log.error(`texture-sharing module failed to load: ${describeError(error)}`);
       return {
@@ -457,6 +480,7 @@ function main(portable) {
     log.info("shutting down");
     const linkStopped = link.stop();
     try {
+      outputProbe?.dispose();
       outputManager?.dispose();
     } catch (error) {
       log.warn(`output dispose failed: ${describeError(error)}`);
@@ -633,15 +657,25 @@ function main(portable) {
       });
 
       const availability = await loadOutputAvailability();
+      const getRendererUrl = () => {
+        const state = serverManager?.getState();
+        return state?.status === "ready" ? state.url : null;
+      };
       outputManager = createOutputManager({
         createBridge: availability.createBridge,
         availability,
         linkPreload: LINK_PRELOAD_PATH,
-        getRendererUrl: () => {
-          const state = serverManager?.getState();
-          return state?.status === "ready" ? state.url : null;
+        getRendererUrl,
+        getSettings: () => {
+          const output = settingsStore.get().output;
+          return dualProbe ? { ...output, name: PROBE_A_NAME } : output;
         },
-        getSettings: () => settingsStore.get().output,
+        ...(dualProbe
+          ? {
+              getOutputPath: ({ includeAlpha }) =>
+                `/output?primary&probe-metrics${includeAlpha ? "&alpha" : ""}`,
+            }
+          : {}),
         onStatus: () => broadcast(),
         onPreviewClosed: () => {
           settingsStore.update({ output: { preview: false } });
@@ -650,6 +684,16 @@ function main(portable) {
         log,
         powerSaveBlocker,
       });
+      if (dualProbe && availability.available) {
+        outputProbe = createDualOutputProbe({
+          createBridge: availability.createBridge,
+          availability,
+          getRendererUrl,
+          onStatus: refreshMenu,
+          log: log.child("output-b"),
+          powerSaveBlocker,
+        });
+      }
       if (!availability.available) log.warn(`output unavailable: ${availability.reason}`);
       syncMirror();
 
