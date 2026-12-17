@@ -41,7 +41,6 @@ export function createParameterMappings({ read, write, onChange }) {
   let active = null;
   let mappings = new Map();
   const pickups = new Map();
-  let physicalAtFocus = null;
 
   function activate(run, slot, definitions, savedValues) {
     const parameters = new Map();
@@ -128,7 +127,7 @@ export function createParameterMappings({ read, write, onChange }) {
     if (changed) onChange(snapshot());
   }
 
-  function dispatch(control) {
+  function dispatch(control, previousPosition) {
     if (control.type !== "cc") return false;
     const key = controlKey(control);
     for (const [name, binding] of mappings) {
@@ -138,11 +137,7 @@ export function createParameterMappings({ read, write, onChange }) {
       if (!pickups.has(name)) {
         pickups.set(
           name,
-          createParameterPickup(
-            definition,
-            () => active.values.get(name),
-            physicalAtFocus?.get(key),
-          ),
+          createParameterPickup(definition, () => active.values.get(name), previousPosition),
         );
       }
       const value = pickups.get(name)(control.value);
@@ -176,10 +171,7 @@ export function createParameterMappings({ read, write, onChange }) {
     reloadMappings: () => {
       mappings = active?.slot ? read(active.slot) : new Map();
     },
-    resetPickup(positions = null) {
-      physicalAtFocus = positions ? new Map(positions) : null;
-      pickups.clear();
-    },
+    resetPickup: () => pickups.clear(),
     resetValues,
   };
 }

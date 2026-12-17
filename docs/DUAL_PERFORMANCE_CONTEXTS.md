@@ -4,7 +4,9 @@ Output B is optional in the Windows desktop build. The first launch retains the 
 
 Click an output preview or its label to direct the shared editor, Bank and Scene selectors, overlay controls, and expressive MIDI to that output. The focused preview is highlighted. Each output keeps its own unsaved drafts, editor tabs and selections, and last successfully executed sketch. Both can recall the same Bank slot and run it with different parameter values. Switching focus leaves both scenes running.
 
-The Bank, media library, MIDI configuration and mappings, physical control positions, audio source and Global Input Gain, and Link and tempo settings are shared. MIDI Soft Takeover compares the shared hardware position with the focused scene's own value, and a momentary gesture stays with the output that received its activation through release. This release leaves the canonical UC-33 mapping intact.
+The Bank, media library, MIDI configuration and mappings, physical control positions, audio source and Global Input Gain, and Link and tempo settings are shared. MIDI Soft Takeover compares the latest hardware position with the focused scene's own value. A nanoPAD2 contact stays with its original output through release. Generic unmapped XY CCs follow the current focus.
+
+In **Settings → MIDI → Navigation**, use **Learn** next to **Toggle Output Focus** and press the preferred control. Momentary buttons act on press. Choose **Use toggle** for latching hardware that alternates On and Off on successive presses. The mapping and mode are saved with the MIDI input profile. Switching focus through MIDI and clicking the previews both use the current focus and update the same visual indicator. The mapping has no effect while B is disabled. The canonical UC-33 mappings are unchanged.
 
 ## Rendering and recovery
 
@@ -18,7 +20,8 @@ Stopping or resizing a sender affects its own renderer. On reconnection, a rende
 
 - Resolume Arena 7.29.0 received `HYDRACTRL` at 1280×720 and `HYDRACTRL B` at 960×540 together. Both senders were configured for 30 FPS with alpha enabled. Both programs used the NVIDIA GeForce GTX 960M. The composition monitor showed a moving red quadrilateral and green triangle together in both layer orders, using Alpha blending at full layer opacity.
 - A packaged Windows test also sampled distinct opaque colors and transparent pixels with native Spout receivers. It ran the original Claroscuro Pulse Web and Phantom Grid scenes together with the Biotech v1.10 Setup, exercised isolated overlays and unsaved selections, verified same-slot values and pickup with simulated UC-33 input, and checked failure isolation, resize, stop, reconnect, disable and restart.
-- Lint passed. The Bun suite reported 799 passing tests, zero failures and three macOS-specific skips. Physical UC-33 and nanoPAD2, sustained dual-output audio reactivity, and an extended rehearsal with Super VinZ, Mosh-Pro, and Photism remain open.
+- Stabilization was tested with real Windows audio loopback while the two original Claroscuro scenes were running. Both render heads measured the test tone and applied the +12 dB Global Input Gain. The source, gain, learned MIDI binding and mode, focus, and independent scenes survived a full restart.
+- Lint passed. The stabilization Bun suite reported 804 passing tests, zero failures and three macOS-specific skips. Physical UC-33 and nanoPAD2 checks and an extended rehearsal in Zetor's Arena composition with Ableton Link, Super VinZ, Mosh-Pro, and Photism remain open.
 
 ## Manual rehearsal
 

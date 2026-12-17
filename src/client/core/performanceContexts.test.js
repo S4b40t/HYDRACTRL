@@ -32,12 +32,40 @@ test("same slot has independent values and pickup seeds from the physical fader"
 
   performance.physical.set(controlKey(control), 100);
   performance.focus("b");
-  performance.parameters.dispatch({ ...control, value: 10 });
+  performance.parameters.dispatch(
+    { ...control, value: 10 },
+    performance.physical.get(controlKey(control)),
+  );
   expect(b.parameters.snapshot().values[0][1]).toBe(0.5);
   performance.parameters.dispatch({ ...control, value: 4 });
   expect(b.parameters.snapshot().values[0][1]).toBeLessThan(0.5);
   expect(a.parameters.snapshot().values[0][1]).toBeCloseTo(100 / 127);
   expect(updates.map((update) => update.id)).toEqual(["a", "b"]);
+});
+
+test("recalling a scene seeds pickup from the last CC instead of the focus-time CC", () => {
+  const { config, control } = fixture();
+  const performance = createPerformanceContexts(config);
+  const key = controlKey(control);
+  const lane = performance.get("b");
+  const def = { name: "Depth", min: 0, max: 1, default: 0.65 };
+  const send = (value) => {
+    const previous = performance.physical.get(key);
+    performance.physical.set(key, value);
+    performance.parameters.dispatch({ ...control, value }, previous);
+  };
+  performance.physical.set(key, 110);
+  performance.focus("b");
+  lane.parameters.activate("first", { bank: 0, slot: 1 }, [{ ...def, default: 0.15 }]);
+  send(20);
+  send(24);
+  lane.parameters.activate("second", { bank: 0, slot: 2 }, [def]);
+  send(34);
+  send(45);
+  expect(lane.parameters.snapshot().values[0][1]).toBe(def.default);
+  send(83);
+  send(100);
+  expect(lane.parameters.snapshot().values[0][1]).toBeCloseTo(100 / 127);
 });
 
 test("a context restores its own running sketch, selection and values", () => {

@@ -4,6 +4,7 @@ export const NAVIGATION_ACTIONS = {
   previous: "Previous pending bank",
   next: "Next pending bank",
   bank: "Pending bank (selector)",
+  toggleOutputFocus: "Toggle Output Focus",
 };
 
 export function quantizeMidi(value, count) {
@@ -52,7 +53,7 @@ export function normalizeControl(control, continuous = false) {
   )
     return null;
   const binding = { type, channel, number };
-  if (!continuous && type === "cc" && control.mode === "toggle") binding.mode = "toggle";
+  if (!continuous && control.mode === "toggle") binding.mode = "toggle";
   return binding;
 }
 
@@ -84,21 +85,19 @@ export function createMomentaryTargets(getFocus) {
   };
 }
 
-export function createNavigationControls(slots) {
+export function createNavigationControls(slots, toggleOutputFocus) {
   const buttonStates = new Map();
   const takeovers = new Map();
 
   function buttonPressed(binding, control) {
-    if (binding.mode === "toggle") {
-      if (control.value !== 0 && control.value !== 127) return false;
-      const key = controlKey(control);
-      const previous = buttonStates.get(key);
-      buttonStates.set(key, control.value);
-      return previous !== control.value;
-    }
     const key = controlKey(control);
     const down = control.value >= (control.type === "note" ? 1 : 64);
     const previous = buttonStates.get(key);
+    if (binding.mode === "toggle") {
+      if (control.type === "cc" && control.value !== 0 && control.value !== 127) return false;
+      buttonStates.set(key, down);
+      return previous !== down;
+    }
     buttonStates.set(key, down);
     return down && !previous;
   }
@@ -121,6 +120,7 @@ export function createNavigationControls(slots) {
       else slots.setPendingBank(value);
     } else if (buttonPressed(binding, control)) {
       if (action === "confirm") slots.confirmPendingSlot();
+      else if (action === "toggleOutputFocus") toggleOutputFocus?.();
       else slots.cyclePendingBank(action === "previous" ? -1 : 1);
     }
   }

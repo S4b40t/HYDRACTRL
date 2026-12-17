@@ -52,7 +52,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters }) {
     if (id !== "a" && id !== "b") return false;
     focused = id;
     get().parameters.reloadMappings();
-    get().parameters.resetPickup(physical);
+    get().parameters.resetPickup();
     return true;
   }
 
@@ -68,6 +68,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters }) {
   ]) {
     parameters[method] = (...args) => get().parameters[method](...args);
   }
-  parameters.dispatch = (control) => get().parameters.dispatch(control);
+  parameters.dispatch = (control, previousPosition) =>
+    get().parameters.dispatch(control, previousPosition);
   return { get, save, focus, parameters, physical, focused: () => focused };
 }

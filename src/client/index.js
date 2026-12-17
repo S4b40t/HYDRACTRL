@@ -914,6 +914,7 @@ async function init() {
         performance: {
           getOutputId: focusedOutput,
           isDualEnabled: () => dualEnabled,
+          focus: (id) => pluginContext.focusOutput?.(id),
           remember: (key, value) => performanceContexts.physical.set(key, value),
           getPhysical: () => performanceContexts.physical,
           clearPhysical: () => performanceContexts.physical.clear(),
@@ -1081,6 +1082,7 @@ async function init() {
         if (id === focusedOutput() || (id === "b" && !dualEnabled)) return false;
         if (id !== "a" && id !== "b") return false;
         events.emit("performance:before-focus", { outputId: focusedOutput() });
+        slotsPanel.clearPending();
         checkpoint();
         switching = true;
         if (id === "b") prepareB();

@@ -1,5 +1,48 @@
 import { describe, expect, test } from "bun:test";
 import { clampSlotsPanelWidth, clearStoredSlots, slotsPanelWidth } from "./SlotsPanel.js";
+import { createSceneRecalls } from "./client/core/sceneConfirmation.js";
+
+test("a recall updates the focused scene after switching A to B and back to A", async () => {
+  let focus = "a";
+  const tracker = createSceneRecalls(() => focus);
+  const target = { bank: 1, slot: 3 };
+  const changes = [];
+  const loading = Promise.withResolvers();
+  const pending = tracker.run(
+    target,
+    () => loading.promise,
+    (scene) => changes.push(scene),
+  );
+  focus = "b";
+  expect(tracker.target()).toBeUndefined();
+  focus = "a";
+  expect(tracker.target()).toEqual(target);
+  loading.resolve(true);
+  await pending;
+  expect(changes).toEqual([target]);
+});
+
+test("a newer direct recall suppresses a stale result even after moving focus away", async () => {
+  let focus = "a";
+  const tracker = createSceneRecalls(() => focus);
+  const changes = [];
+  const older = Promise.withResolvers();
+  const onChange = (...result) => changes.push(result);
+  const stale = tracker.run({ bank: 0, slot: 2 }, () => older.promise, onChange, onChange);
+  tracker.cancel();
+  focus = "b";
+  older.resolve(true);
+  await stale;
+  expect(changes).toEqual([]);
+
+  const latest = Promise.withResolvers();
+  const target = { bank: 1, slot: 4 };
+  const pending = tracker.run(target, () => latest.promise, onChange, onChange);
+  focus = "a";
+  latest.resolve(true);
+  await pending;
+  expect(changes).toEqual([["b", target]]);
+});
 
 describe("slots panel width", () => {
   test("fits 8 square slots of a size, the gaps between them and the padding", () => {

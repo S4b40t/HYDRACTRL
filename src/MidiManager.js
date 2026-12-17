@@ -77,10 +77,13 @@ export function createMidiManager(
   let controlLearn = null;
   let accessStatus = "Initializing…";
   let statusTimer;
-  const navigationControls = createNavigationControls(slotsPanel);
+  const navigationControls = createNavigationControls(slotsPanel, () => {
+    if (performance?.isDualEnabled()) {
+      performance.focus(performance.getOutputId() === "a" ? "b" : "a");
+    }
+  });
   const suppressed = new Set();
   const held = createMomentaryTargets(() => performance?.getOutputId() ?? "a");
-  const xyPositions = new Map();
 
   function refresh() {
     window.updateMidiDeviceList?.();
@@ -306,6 +309,8 @@ export function createMidiManager(
     if (!control && [0x80, 0x90, 0xb0].includes(cmd)) return;
     if (control) {
       const key = controlKey(control);
+      const previousPosition =
+        control.type === "cc" ? performance?.getPhysical().get(key) : undefined;
       if (control.type === "cc") performance?.remember(key, control.value);
       if (performance && control.type === "cc" && control.number === 16 && isNanoPad) {
         if (control.value > 0 && performance.isDualEnabled()) {
@@ -340,7 +345,7 @@ export function createMidiManager(
           navigationControls.dispatch(action, navigation[action], control);
           return;
         }
-        if (parameters?.dispatch(control)) return;
+        if (parameters?.dispatch(control, previousPosition)) return;
       }
     }
     // Special guard for XY pad - block high frequency CC messages
@@ -351,26 +356,28 @@ export function createMidiManager(
 
       // Check if this CC number is for the XY pad
       if ([1, 2].includes(ccNum)) {
+        const outputId = performance?.isDualEnabled()
+          ? isNanoPad
+            ? held.press("xy")
+            : performance.getOutputId()
+          : null;
         // Throttle the message if it's coming too fast
         const now = Date.now();
-        const ccKey = `${channel}_${ccNum}`;
+        const ccKey = `${outputId ?? "a"}_${channel}_${ccNum}`;
         const lastTime = lastCCTime[ccKey] || 0;
         if (now - lastTime < CC_THROTTLE_TIME) {
           return;
         }
         lastCCTime[ccKey] = now;
 
-        // A pad contact stays with the output that received its first touch.
         const normalizedValue = value / 127;
-        if (performance?.isDualEnabled()) {
-          const id = held.press("xy");
-          const xy = xyPositions.get(id) ?? performance.getXY(id);
+        if (outputId) {
+          const xy = performance.getXY(outputId);
           const next =
             ccNum === 1 ? { ...xy, nanoX: normalizedValue } : { ...xy, nanoY: normalizedValue };
-          xyPositions.set(id, next);
-          performance.setXY(id, next.nanoX, next.nanoY);
-          if (ccNum === 1) xyPadPanel?.updateFromMIDIX(normalizedValue, id);
-          else xyPadPanel?.updateFromMIDIY(normalizedValue, id);
+          performance.setXY(outputId, next.nanoX, next.nanoY);
+          if (ccNum === 1) xyPadPanel?.updateFromMIDIX(normalizedValue, outputId);
+          else xyPadPanel?.updateFromMIDIY(normalizedValue, outputId);
           return;
         }
         if (ccNum === 2) {
@@ -750,7 +757,6 @@ export function createMidiManager(
     getCurrentScene: () => currentScene,
     syncFocusedScene(scene) {
       currentScene = scene;
-      xyPositions.clear();
       if (performance?.isDualEnabled()) {
         navigationControls.armTakeover(navigation, performance.getPhysical());
       }

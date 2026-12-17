@@ -11,6 +11,7 @@ import {
   CONFIRM_DELAY_KEY,
   CONFIRM_MODE_KEY,
   createSceneConfirmation,
+  createSceneRecalls,
   readConfirmationPreferences,
 } from "./client/core/sceneConfirmation.js";
 import { describeSceneBank } from "./client/core/sceneMetadata.js";
@@ -310,7 +311,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   confirmButton.textContent = "Confirm scene";
   confirmButton.hidden = true;
   confirmButton.addEventListener("pointerdown", (event) => event.stopPropagation());
-  confirmButton.addEventListener("click", () => void selection.confirm());
+  confirmButton.addEventListener("click", () => void currentSelection().confirm());
   titleContainer.append(confirmButton);
 
   // Create the clear button
@@ -356,17 +357,29 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   // Track current bank (0-3) and active slot
   let currentBank = 0; // Default to first bank
   let activeSlotIndex = 0; // Default to first slot
-  let recallTarget = null;
-  let directRecallRevision = 0;
+  const recalls = createSceneRecalls(() => options.getOutputId?.());
   const navigationStorage = createSafeStorage();
   const confirmation = readConfirmationPreferences(navigationStorage);
-  const selection = createSceneConfirmation({
-    getActive: () => recallTarget ?? { bank: currentBank, slot: activeSlotIndex },
-    getDelay: () => confirmation.delay,
-    getMode: () => confirmation.mode,
-    recall: recallPending,
-    onChange: updateNavigation,
-  });
+  const selections = new Map();
+
+  function currentSelection() {
+    const outputId = options.getOutputId?.();
+    if (!selections.has(outputId)) {
+      selections.set(
+        outputId,
+        createSceneConfirmation({
+          getActive: () => recalls.target() ?? { bank: currentBank, slot: activeSlotIndex },
+          getDelay: () => confirmation.delay,
+          getMode: () => confirmation.mode,
+          recall: recallPending,
+          onChange: () => {
+            if (outputId === options.getOutputId?.()) updateNavigation();
+          },
+        }),
+      );
+    }
+    return selections.get(outputId);
+  }
 
   const getStorageKey = slotStorageKey;
   const parameterStorage = createSlotParameterStorage(createSafeStorage());
@@ -453,7 +466,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   function updateNavigation() {
-    const pending = selection.getPending();
+    const pending = currentSelection().getPending();
     pendingIndicator.hidden = !pending;
     confirmButton.hidden = !pending;
     pendingIndicator.textContent = pending
@@ -473,49 +486,47 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   function setPendingSlot(slot) {
+    const selection = currentSelection();
     selection.select({
-      bank: selection.getPending()?.bank ?? recallTarget?.bank ?? currentBank,
+      bank: selection.getPending()?.bank ?? recalls.target()?.bank ?? currentBank,
       slot,
     });
   }
 
   function setPendingBank(bank) {
+    const selection = currentSelection();
     selection.select({
       bank,
-      slot: selection.getPending()?.slot ?? recallTarget?.slot ?? activeSlotIndex,
+      slot: selection.getPending()?.slot ?? recalls.target()?.slot ?? activeSlotIndex,
     });
   }
 
   function cyclePendingBank(direction) {
-    const bank = selection.getPending()?.bank ?? recallTarget?.bank ?? currentBank;
+    const bank = currentSelection().getPending()?.bank ?? recalls.target()?.bank ?? currentBank;
     setPendingBank((bank + direction + 4) % 4);
   }
 
   async function recallPending(target) {
     const { bank, slot } = target;
-    const revision = directRecallRevision;
-    const outputId = options.getOutputId?.();
-    recallTarget = target;
     try {
       const code = localStorage.getItem(getStorageKey(bank, slot));
       if (!code) {
         notifyError(`Bank ${bank + 1}, scene ${slot + 1} is empty`);
         return;
       }
-      if (!(await loadSlot(slot, true, bank))) return;
-      if (outputId !== options.getOutputId?.()) {
-        options.onInactiveRecall?.(outputId, target);
-        return;
-      }
-      if (revision !== directRecallRevision) return;
-      if (bank !== currentBank) showBank(bank);
-      markActiveSlot(slot);
-      updateBankDots();
+      await recalls.run(
+        target,
+        () => loadSlot(slot, true, bank),
+        () => {
+          if (bank !== currentBank) showBank(bank);
+          markActiveSlot(slot);
+          updateBankDots();
+        },
+        options.onInactiveRecall,
+      );
     } catch (error) {
       console.error("Could not recall scene:", error);
       notifyError("Could not recall the selected scene");
-    } finally {
-      if (recallTarget === target) recallTarget = null;
     }
   }
 
@@ -596,7 +607,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   // Function to switch bank, landing on `slot` (the first one unless told)
   function switchBank(bankIndex, slot = 0) {
-    selection.clear();
+    currentSelection().clear();
     if (bankIndex === currentBank) return;
     showBank(bankIndex);
     const loading = setActiveSlot(slot);
@@ -638,8 +649,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   async function setActiveSlot(index, loadContent = true) {
     if (loadContent) {
-      directRecallRevision++;
-      selection.clear();
+      recalls.cancel();
+      currentSelection().clear();
     }
     markActiveSlot(index);
 
@@ -1501,27 +1512,25 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     getEditorSlot: () => editorSlot,
     captureNavigation: () => ({ bank: currentBank, slot: activeSlotIndex, editorSlot }),
     restoreNavigation(position) {
-      directRecallRevision += 1;
-      selection.clear();
-      recallTarget = null;
+      currentSelection().clear();
       editorSlot = position?.editorSlot ?? null;
       showBank(position?.bank ?? 0);
       markActiveSlot(position?.slot ?? 0);
       updateBankDots();
     },
     getBankMetadata,
-    setPendingDestination: selection.select,
+    setPendingDestination: (target) => currentSelection().select(target),
     setPendingSlot,
     setPendingBank,
     cyclePendingBank,
-    confirmPendingSlot: selection.confirm,
-    clearPending: selection.clear,
+    confirmPendingSlot: () => currentSelection().confirm(),
+    clearPending: () => currentSelection().clear(),
     getConfirmationMode: () => confirmation.mode,
     setConfirmationMode(mode) {
       if (!["automatic", "manual"].includes(mode) || mode === confirmation.mode) return true;
       if (!navigationStorage.set(CONFIRM_MODE_KEY, mode)) return false;
       confirmation.mode = mode;
-      selection.cancelTimer();
+      currentSelection().cancelTimer();
       return true;
     },
     getConfirmationDelay: () => confirmation.delay,
@@ -1529,7 +1538,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       if (!CONFIRM_DELAYS.includes(seconds) || seconds === confirmation.delay) return true;
       if (!navigationStorage.set(CONFIRM_DELAY_KEY, seconds)) return false;
       confirmation.delay = seconds;
-      selection.reschedule();
+      currentSelection().reschedule();
       return true;
     },
     setNavigationView(view) {

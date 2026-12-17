@@ -87,6 +87,7 @@ const NAVIGATION_FIELDS = [
   ["confirm", "Confirm scene"],
   ["previous", "Previous bank"],
   ["next", "Next bank"],
+  ["toggleOutputFocus", "Toggle Output Focus"],
 ];
 
 export function createMidiUiPlugin() {
@@ -228,7 +229,7 @@ export function createMidiUiPlugin() {
             feedback.textContent = assign(next) || "";
             renderMappings();
           };
-          if (!continuous && binding.type === "cc") {
+          if (!continuous) {
             actions.append(
               button(binding.mode ? "Use momentary" : "Use toggle", () =>
                 change({ ...binding, mode: binding.mode ? undefined : "toggle" }),

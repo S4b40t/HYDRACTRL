@@ -15,6 +15,26 @@ export function sameDestination(left, right) {
   return left?.bank === right?.bank && left?.slot === right?.slot;
 }
 
+export function createSceneRecalls(getOutputId) {
+  const active = new Map();
+  return {
+    target: () => active.get(getOutputId())?.target,
+    cancel: () => active.delete(getOutputId()),
+    async run(target, load, onFocused, onUnfocused) {
+      const outputId = getOutputId();
+      const recall = { target };
+      active.set(outputId, recall);
+      try {
+        if (!(await load()) || active.get(outputId) !== recall) return;
+        if (outputId === getOutputId()) onFocused(target);
+        else onUnfocused?.(outputId, target);
+      } finally {
+        if (active.get(outputId) === recall) active.delete(outputId);
+      }
+    },
+  };
+}
+
 export function createSceneConfirmation({ getActive, getDelay, getMode, recall, onChange }) {
   let pending = null;
   let timer = null;
