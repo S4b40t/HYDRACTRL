@@ -38,6 +38,7 @@
  * at once with reason "no-output", so the interface never waits in vain.
  */
 
+import { CODE_DISPLAY_MODES, normalizeProjection } from "../client/core/editorSnapshot.js";
 import {
   MAX_PARAMETERS,
   MAX_PARAMETER_NAME,
@@ -105,6 +106,7 @@ export interface OverlayMessage {
   /** The scenes and slots indicator. */
   slots?: boolean;
   blendMode?: string;
+  displayMode?: string;
   opacity?: number;
 }
 
@@ -121,6 +123,7 @@ export interface EditorMessage {
   /** Lines that differ from the sketch that runs, and where lines were taken out. */
   changed: number[];
   removed: number[];
+  projection?: NonNullable<ReturnType<typeof normalizeProjection>>;
 }
 
 /** The scenes and slots for the code overlay's indicator. */
@@ -374,6 +377,12 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       if (typeof message.blendMode === "string" && BLEND_MODE_PATTERN.test(message.blendMode)) {
         overlay.blendMode = message.blendMode;
       }
+      if (
+        typeof message.displayMode === "string" &&
+        CODE_DISPLAY_MODES.includes(message.displayMode)
+      ) {
+        overlay.displayMode = message.displayMode;
+      }
       if (isFiniteNumber(message.opacity)) {
         overlay.opacity = Math.min(1, Math.max(0, message.opacity));
       }
@@ -381,8 +390,10 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
     }
     case "editor": {
       if (typeof message.code !== "string" || message.code.length > MAX_SKETCH_LENGTH) return null;
+      const projection = normalizeProjection(message.projection, message.code.length);
       return {
         type: "editor",
+        ...(projection ? { projection } : {}),
         tab: message.tab === "setup" ? "setup" : "main",
         code: message.code,
         anchor: toOffset(message.anchor, message.code.length),

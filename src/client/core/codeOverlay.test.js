@@ -22,7 +22,13 @@ describe("normalizeCodeOverlay", () => {
   });
 
   test("keeps the base value for anything unusable", () => {
-    const base = { visible: true, blendMode: "screen", opacity: 0.5 };
+    const base = {
+      ...DEFAULT_CODE_OVERLAY,
+      visible: true,
+      blendMode: "screen",
+      displayMode: "curated",
+      opacity: 0.5,
+    };
     expect(
       normalizeCodeOverlay({ visible: "yes", blendMode: "plus-darker", opacity: "1" }, base),
     ).toEqual(base);

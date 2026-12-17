@@ -79,6 +79,7 @@ describe("validateSettings", () => {
       visible: true,
       slots: false,
       blendMode: "difference",
+      displayMode: "full",
       opacity: 0.46,
     });
     expect(validateSettings({ codeOverlay: { opacity: 3 } }).codeOverlay.opacity).toBe(1);
@@ -91,6 +92,18 @@ describe("validateSettings", () => {
     expect(
       changedKeys(custom, validateSettings({ codeOverlay: { visible: false } }, custom)),
     ).toEqual(["codeOverlay.visible"]);
+  });
+
+  test("keeps valid display modes across partial updates", () => {
+    const curated = validateSettings({ codeOverlay: { displayMode: "curated" } });
+    expect(curated.codeOverlay.displayMode).toBe("curated");
+    expect(
+      validateSettings({ codeOverlay: { opacity: 0.5 } }, curated).codeOverlay.displayMode,
+    ).toBe("curated");
+    expect(
+      validateSettings({ codeOverlay: { displayMode: "invalid" } }, curated).codeOverlay
+        .displayMode,
+    ).toBe("curated");
   });
 
   test("drops unknown keys", () => {

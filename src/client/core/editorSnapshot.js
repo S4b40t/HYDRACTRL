@@ -8,6 +8,9 @@
  */
 
 export const TABS = Object.freeze(["main", "setup"]);
+export const CODE_DISPLAY_MODES = Object.freeze(["full", "curated", "selection"]);
+
+const TOKEN_KINDS = new Set(["comment", "string", "number", "keyword", "punctuation"]);
 
 /** Diffs bigger than this many line pairs mark every line in between as changed. */
 const MAX_DIFF_CELLS = 250_000;
@@ -152,11 +155,44 @@ function lineIndexes(value) {
   return value.filter((index) => Number.isInteger(index) && index >= 0);
 }
 
+/** Optional metadata for a display-only snapshot. */
+export function normalizeProjection(value, length) {
+  if (value?.mode !== "curated" && value?.mode !== "selection") return undefined;
+  const sourceLines = Array.isArray(value.sourceLines)
+    ? value.sourceLines.slice(0, length + 1).map((entry) => {
+        if (!Array.isArray(entry)) return null;
+        const [tab, line] = entry;
+        return TABS.includes(tab) && Number.isSafeInteger(line) && line > 0 ? [tab, line] : null;
+      })
+    : [];
+  const tokens = [];
+  let end = 0;
+  if (Array.isArray(value.tokens)) {
+    for (const token of value.tokens.slice(0, length)) {
+      const { from, to, kind } = token ?? {};
+      if (
+        !TOKEN_KINDS.has(kind) ||
+        !Number.isInteger(from) ||
+        !Number.isInteger(to) ||
+        from < end ||
+        to <= from ||
+        to > length
+      )
+        continue;
+      tokens.push({ from, to, kind });
+      end = to;
+    }
+  }
+  return { mode: value.mode, sourceLines, tokens };
+}
+
 /** A snapshot from the network, made safe to draw. */
 export function normalizeEditorSnapshot(raw) {
   const value = raw && typeof raw === "object" ? raw : {};
   const code = typeof value.code === "string" ? value.code : "";
+  const projection = normalizeProjection(value.projection, code.length);
   return {
+    ...(projection ? { projection } : {}),
     tab: value.tab === "setup" ? "setup" : "main",
     code,
     anchor: clampOffset(value.anchor, code.length),
@@ -176,7 +212,8 @@ export function sameEditorSnapshot(a, b) {
     a.head === b.head &&
     a.dirty === b.dirty &&
     a.changed.join() === b.changed.join() &&
-    a.removed.join() === b.removed.join()
+    a.removed.join() === b.removed.join() &&
+    JSON.stringify(a.projection) === JSON.stringify(b.projection)
   );
 }
 

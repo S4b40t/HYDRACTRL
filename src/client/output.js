@@ -148,6 +148,7 @@ async function init() {
     let overlaySettings = normalizeCodeOverlay(null);
     // Until the interface sends the editor, the overlay shows the code that runs here
     let followsEditor = false;
+    let overlaySnapshot = null;
     let parameterState = null;
     let outputRuns = Promise.resolve();
 
@@ -157,8 +158,15 @@ async function init() {
       });
     }
 
+    function showOverlaySnapshot() {
+      const snapshotMode = overlaySnapshot?.projection?.mode ?? "full";
+      codeOverlay.setEditor(snapshotMode === overlaySettings.displayMode ? overlaySnapshot : null);
+    }
+
     function applyOverlay(message) {
+      const previousMode = overlaySettings.displayMode;
       overlaySettings = normalizeCodeOverlay(message, overlaySettings);
+      if (overlaySettings.displayMode !== previousMode) showOverlaySnapshot();
       codeOverlay.setStyle(overlaySettings);
       codeOverlay.setSlotsShown(overlaySettings.slots);
       codeOverlay.setShown(overlaySettings.visible);
@@ -167,7 +175,10 @@ async function init() {
     function showRunning(sketch) {
       hasRunSketch = true;
       clearStatus();
-      if (!followsEditor) codeOverlay.setEditor(runningSnapshot(sketch.main));
+      if (!followsEditor) {
+        overlaySnapshot = runningSnapshot(sketch.main);
+        showOverlaySnapshot();
+      }
       console.log("[output] sketch running");
     }
 
@@ -245,7 +256,8 @@ async function init() {
           applyOverlay(message);
         } else if (message.type === "editor") {
           followsEditor = true;
-          codeOverlay.setEditor(normalizeEditorSnapshot(message));
+          overlaySnapshot = normalizeEditorSnapshot(message);
+          showOverlaySnapshot();
         } else if (message.type === "slots") {
           codeOverlay.setSlots(normalizeSlotsState(message));
         } else if (message.type === "flash") {

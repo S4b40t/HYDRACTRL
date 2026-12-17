@@ -17,7 +17,7 @@
  * outputs over the output socket (src/server/outputHub.ts). The view is
  * plain DOM, so the frames an output shares carry it.
  */
-import { codeTokens, lineSegments } from "./editorSnapshot.js";
+import { CODE_DISPLAY_MODES, codeTokens, lineSegments } from "./editorSnapshot.js";
 
 /** CSS mix-blend-mode values; the desktop app's settings keep the same list. */
 export const BLEND_MODES = Object.freeze([
@@ -44,6 +44,7 @@ export const DEFAULT_CODE_OVERLAY = Object.freeze({
   // The scenes and slots indicator, while the overlay is on
   slots: true,
   blendMode: "normal",
+  displayMode: "full",
   opacity: 1,
 });
 
@@ -63,6 +64,9 @@ export function normalizeCodeOverlay(input, base = DEFAULT_CODE_OVERLAY) {
   return {
     visible: typeof raw.visible === "boolean" ? raw.visible : base.visible,
     slots: typeof raw.slots === "boolean" ? raw.slots : base.slots,
+    displayMode: CODE_DISPLAY_MODES.includes(raw.displayMode)
+      ? raw.displayMode
+      : (base.displayMode ?? "full"),
     blendMode: BLEND_MODES.includes(raw.blendMode) ? raw.blendMode : base.blendMode,
     opacity: Number.isFinite(opacity)
       ? Math.round(Math.min(1, Math.max(0, opacity)) * 100) / 100
@@ -75,6 +79,7 @@ export function sameCodeOverlay(a, b) {
     a?.visible === b?.visible &&
     a?.slots === b?.slots &&
     a?.blendMode === b?.blendMode &&
+    a?.displayMode === b?.displayMode &&
     a?.opacity === b?.opacity
   );
 }
@@ -413,20 +418,28 @@ export function createCodeOverlayView(container, { doc = container.ownerDocument
 
   function renderCode() {
     codeStale = false;
-    code.hidden = snapshot === null;
-    if (!snapshot) return;
+    code.hidden = snapshot === null || Boolean(snapshot.projection && !snapshot.code);
+    if (code.hidden) {
+      lines.replaceChildren();
+      return;
+    }
     // Running or edited since, and which tab
     tag.className = `hco-tag ${snapshot.dirty ? "hco-edited" : "hco-running"}`;
     tabs.hidden = snapshot.tab !== "setup";
     const changed = new Set(snapshot.changed);
     const removed = new Set(snapshot.removed);
-    const tokens = codeTokens(snapshot.code);
+    const tokens = snapshot.projection?.tokens ?? codeTokens(snapshot.code);
     const texts = snapshot.code.split("\n");
     const fragment = doc.createDocumentFragment();
     let from = 0;
     let first = 0;
     texts.forEach((text, index) => {
       const line = create("div", "hco-line");
+      const original = snapshot.projection?.sourceLines[index];
+      if (original) {
+        line.dataset.sourceTab = original[0];
+        line.dataset.sourceLine = String(original[1]);
+      }
       if (changed.has(index)) line.classList.add("hco-changed");
       if (removed.has(index)) line.classList.add("hco-removed");
       // The tokens on this line

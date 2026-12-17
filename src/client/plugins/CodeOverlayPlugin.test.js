@@ -382,6 +382,7 @@ describe("createCodeOverlayPlugin", () => {
       visible: true,
       slots: true,
       blendMode: "difference",
+      displayMode: "full",
       opacity: 1,
     });
     expect(view.style).toEqual({ blendMode: "difference", opacity: 1 });
@@ -405,6 +406,7 @@ describe("createCodeOverlayPlugin", () => {
       visible: true,
       slots: false,
       blendMode: "screen",
+      displayMode: "selection",
       opacity: 0.25,
     });
     const plugin = createCodeOverlayPlugin({
@@ -423,6 +425,7 @@ describe("createCodeOverlayPlugin", () => {
       visible: true,
       slots: false,
       blendMode: "screen",
+      displayMode: "selection",
       opacity: 0.25,
     });
     expect(controls.checkbox.checked).toBe(true);
@@ -445,13 +448,44 @@ describe("createCodeOverlayPlugin", () => {
     plugin.api.toggle();
     await flush();
     expect(bridge.saved).toEqual([
-      { codeOverlay: { visible: true, slots: true, blendMode: "overlay", opacity: 0.5 } },
+      {
+        codeOverlay: {
+          visible: true,
+          slots: true,
+          blendMode: "overlay",
+          displayMode: "full",
+          opacity: 0.5,
+        },
+      },
     ]);
     expect(storage.getJSON(STORAGE_KEY)).toBe(null);
 
     bridge.setFromMenu({ visible: false });
     expect(plugin.api.getSettings().visible).toBe(false);
     expect(controls.checkbox.checked).toBe(false);
+  });
+
+  test("switches modes immediately without editing or running the sketch", async () => {
+    current = setUp({ uiVisible: false });
+    await flush();
+    const { plugin, view, editor, events, snapshots } = current;
+    const code = "const hidden = 7;\n// @display\nosc(hidden).out()\n// @enddisplay";
+    editor.type(code);
+    plugin.api.setSettings({ visible: true });
+    let runs = 0;
+    events.on("sketch:run", () => {
+      runs += 1;
+    });
+    expect(view.editor.code).toBe(code);
+    plugin.api.setSettings({ displayMode: "curated" });
+    expect(snapshots.at(-1).code).toBe("osc(hidden).out()");
+    plugin.api.setSettings({ displayMode: "selection" });
+    expect(view.editor.code).toBe("");
+    plugin.api.setSettings({ displayMode: "full" });
+    expect(view.editor.code).toBe(code);
+    expect(editor.proxy._editor.getAllCode().main).toBe(code);
+    expect(runs).toBe(0);
+    await flush();
   });
 
   test("an opacity being dragged survives the desktop app pushing its state", async () => {

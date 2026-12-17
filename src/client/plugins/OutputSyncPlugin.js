@@ -156,8 +156,14 @@ export function createOutputSyncPlugin(options = {}) {
 
       const offOverlay = ctx.events.on("overlay:changed", (settings) => {
         if (!settings || typeof settings.visible !== "boolean") return;
-        const { visible, slots: showSlots, blendMode, opacity } = settings;
-        overlay = { visible, slots: showSlots, blendMode, opacity };
+        const { visible, slots: showSlots, blendMode, opacity, displayMode } = settings;
+        overlay = {
+          visible,
+          slots: showSlots,
+          blendMode,
+          opacity,
+          ...(displayMode ? { displayMode } : {}),
+        };
         pushOverlay();
       });
 

@@ -77,6 +77,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // The scenes and slots indicator, while the overlay is on
     slots: true,
     blendMode: "normal",
+    displayMode: "full",
     opacity: 1,
   }),
 });
@@ -171,6 +172,9 @@ export function validateSettings(input, base = DEFAULT_SETTINGS) {
       blendMode: BLEND_MODES.includes(codeOverlay.blendMode)
         ? codeOverlay.blendMode
         : base.codeOverlay.blendMode,
+      displayMode: ["full", "curated", "selection"].includes(codeOverlay.displayMode)
+        ? codeOverlay.displayMode
+        : base.codeOverlay.displayMode,
       opacity: clampUnit(codeOverlay.opacity, base.codeOverlay.opacity),
     },
   };

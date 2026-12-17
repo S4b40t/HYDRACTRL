@@ -208,6 +208,35 @@ describe("parseIncomingMessage", () => {
     expect(parseIncomingMessage({ type: "result", success: true })).toBe(null);
   });
 
+  test("replays a selective overlay and its projection to a late render head", () => {
+    const hub = createOutputHub();
+    hub.connect("operator", () => {});
+    hub.message("operator", { type: "hello", role: "controller" });
+    const overlay = { type: "overlay", visible: true, displayMode: "curated" };
+    const editor = {
+      type: "editor",
+      tab: "main",
+      code: "osc(7)",
+      anchor: -1,
+      head: -1,
+      dirty: false,
+      changed: [],
+      removed: [],
+      projection: {
+        mode: "curated",
+        sourceLines: [["main", 3]],
+        tokens: [{ from: 4, to: 5, kind: "number" }],
+      },
+    };
+    expect(hub.message("operator", overlay)).toBe(true);
+    expect(hub.message("operator", editor)).toBe(true);
+    const received = [];
+    hub.connect("render-head", (message) => received.push(JSON.parse(message)));
+    hub.message("render-head", { type: "hello", role: "output" });
+    expect(received).toContainEqual(overlay);
+    expect(received).toContainEqual(editor);
+  });
+
   test("parses the code overlay's settings", () => {
     expect(
       parseIncomingMessage({ type: "overlay", visible: true, blendMode: "difference", opacity: 2 }),

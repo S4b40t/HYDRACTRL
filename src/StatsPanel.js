@@ -717,6 +717,20 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
   slotsOverlayOption.appendChild(slotsOverlayCheckbox);
   slotsOverlayOption.appendChild(slotsOverlayLabel);
 
+  const displaySelect = document.createElement("select");
+  displaySelect.className = "code-overlay-display";
+  displaySelect.setAttribute("aria-label", "Code Overlay display mode");
+  for (const [value, label] of [
+    ["full", "Full Code"],
+    ["curated", "Curated Code"],
+    ["selection", "Editor Selection"],
+  ]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    displaySelect.appendChild(option);
+  }
+
   const blendSelect = document.createElement("select");
   blendSelect.className = "code-overlay-blend";
   blendSelect.title = "How the code blends with the visuals";
@@ -765,6 +779,7 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
   codeOverlaySection.appendChild(codeOverlayTitle);
   codeOverlaySection.appendChild(codeOverlayOption);
   codeOverlaySection.appendChild(slotsOverlayOption);
+  codeOverlaySection.appendChild(displaySelect);
   codeOverlaySection.appendChild(blendSelect);
   codeOverlaySection.appendChild(codeOpacityRow);
 
@@ -1139,6 +1154,7 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
       checkbox: codeOverlayCheckbox,
       slotsCheckbox: slotsOverlayCheckbox,
       blendSelect,
+      displaySelect,
       opacitySlider: codeOpacitySlider,
       showOpacity: showCodeOpacity,
     },

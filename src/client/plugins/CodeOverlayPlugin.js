@@ -29,11 +29,8 @@ import {
   normalizeCodeOverlay,
   sameCodeOverlay,
 } from "../core/codeOverlay.js";
-import {
-  buildEditorSnapshot,
-  normalizeSlotsState,
-  sameEditorSnapshot,
-} from "../core/editorSnapshot.js";
+import { normalizeSlotsState, sameEditorSnapshot } from "../core/editorSnapshot.js";
+import { createOverlaySnapshotBuilder } from "../core/overlayProjection.js";
 import { createThrottle } from "../core/throttle.js";
 
 /** At most this often (ms) the overlay follows the editor: about 15 times a second. */
@@ -133,10 +130,12 @@ export function createCodeOverlayPlugin(options = {}) {
 
       const views = () => (breakoutView ? [view, breakoutView] : [view]);
 
+      const buildSnapshot = createOverlaySnapshotBuilder();
+
       /** Read the editor and pass on what changed, while anyone looks. */
       function publishEditor() {
         if (!settings.visible) return;
-        const next = buildEditorSnapshot({
+        const next = buildSnapshot(settings.displayMode, {
           tab: tabs?.getCurrentTab?.() === "setup" ? "setup" : "main",
           sketch: editorSketch(ctx.editor),
           selection: tabs?.getSelection?.() ?? { anchor: -1, head: -1 },
@@ -168,18 +167,20 @@ export function createCodeOverlayPlugin(options = {}) {
           controls.checkbox.checked = settings.visible;
           if (controls.slotsCheckbox) controls.slotsCheckbox.checked = settings.slots;
           controls.blendSelect.value = settings.blendMode;
+          if (controls.displaySelect) controls.displaySelect.value = settings.displayMode;
           controls.showOpacity(Math.round(settings.opacity * 100));
         }
       }
 
       function apply(next, { announce = false } = {}) {
         const changed = !sameCodeOverlay(next, settings);
-        const turnedOn = next.visible && !settings.visible;
+        const refreshEditor =
+          next.visible && (!settings.visible || next.displayMode !== settings.displayMode);
         settings = next;
         if (changed) render();
         if (changed || announce) ctx.events.emit("overlay:changed", { ...settings });
         // The editor isn't followed while it is off: catch up
-        if (turnedOn) editorUpdates.flush();
+        if (refreshEditor) editorUpdates.flush();
       }
 
       /**
@@ -263,6 +264,7 @@ export function createCodeOverlayPlugin(options = {}) {
 
       const onVisible = () => update({ visible: controls.checkbox.checked });
       const onSlots = () => update({ slots: controls.slotsCheckbox.checked });
+      const onDisplay = () => update({ displayMode: controls.displaySelect.value });
       const onBlend = () => update({ blendMode: controls.blendSelect.value });
       const onOpacityInput = () =>
         update({ opacity: Number(controls.opacitySlider.value) / 100 }, { persist: false });
@@ -271,6 +273,7 @@ export function createCodeOverlayPlugin(options = {}) {
         controls.checkbox.addEventListener("change", onVisible);
         controls.slotsCheckbox?.addEventListener("change", onSlots);
         controls.blendSelect.addEventListener("change", onBlend);
+        controls.displaySelect?.addEventListener("change", onDisplay);
         controls.opacitySlider.addEventListener("input", onOpacityInput);
         controls.opacitySlider.addEventListener("change", onOpacityChange);
       }
@@ -296,6 +299,7 @@ export function createCodeOverlayPlugin(options = {}) {
             controls.checkbox.removeEventListener("change", onVisible);
             controls.slotsCheckbox?.removeEventListener("change", onSlots);
             controls.blendSelect.removeEventListener("change", onBlend);
+            controls.displaySelect?.removeEventListener("change", onDisplay);
             controls.opacitySlider.removeEventListener("input", onOpacityInput);
             controls.opacitySlider.removeEventListener("change", onOpacityChange);
           }
