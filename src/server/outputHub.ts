@@ -38,6 +38,7 @@
  * at once with reason "no-output", so the interface never waits in vain.
  */
 
+import { normalizeInputGain } from "../audioGain.js";
 import { CODE_DISPLAY_MODES, normalizeProjection } from "../client/core/editorSnapshot.js";
 import {
   MAX_PARAMETERS,
@@ -148,6 +149,7 @@ export interface AudioMessage {
   type: "audio";
   deviceId: string;
   label: string;
+  gainDb?: number;
 }
 
 export interface ErrorMessage {
@@ -421,7 +423,10 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       if (deviceId.length > MAX_AUDIO_INPUT_LENGTH || label.length > MAX_AUDIO_INPUT_LENGTH) {
         return null;
       }
-      return { type: "audio", deviceId, label };
+      const gainDb = message.gainDb;
+      if (gainDb === undefined) return { type: "audio", deviceId, label };
+      if (typeof gainDb !== "number" || !Number.isFinite(gainDb)) return null;
+      return { type: "audio", deviceId, label, gainDb: normalizeInputGain(gainDb) };
     }
     case "error":
       if (typeof message.message !== "string") return null;

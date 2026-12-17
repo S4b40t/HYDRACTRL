@@ -357,3 +357,78 @@ select:disabled {
 .editor-preferences input[type="checkbox"] {
   margin-right: 8px;
 }
+
+.audio-monitor {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--text);
+}
+
+.audio-monitor-gain,
+.audio-monitor-gain label,
+.audio-monitor-frequency {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-monitor-gain,
+.audio-monitor-gain label {
+  flex-wrap: wrap;
+}
+
+.audio-monitor-gain input {
+  width: clamp(80px, 20vw, 145px);
+  accent-color: var(--accent);
+}
+
+.audio-monitor-gain output,
+.audio-monitor-levels,
+.audio-monitor-processed,
+.audio-monitor-bins,
+.audio-monitor-frequency {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-monitor-readings {
+  display: grid;
+  gap: 12px;
+}
+
+.audio-monitor-readings > div {
+  display: grid;
+  gap: 4px;
+}
+
+.audio-monitor-source {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.audio-monitor-levels.clipping {
+  color: var(--warn);
+}
+
+.audio-monitor canvas {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  height: 72px;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.audio-monitor-frequency {
+  max-width: 400px;
+  justify-content: space-between;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.audio-monitor-bins {
+  white-space: pre-line;
+  max-height: 12rem;
+  overflow: auto;
+}

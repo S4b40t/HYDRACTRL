@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AUDIO_GAIN_KEY,
   AUDIO_INPUT_KEY,
   createAudioInputs,
   findAudioInput,
@@ -7,6 +8,7 @@ import {
   normalizeAudioInput,
   sameAudioInput,
 } from "./audioInput.js";
+import { SYSTEM_AUDIO } from "./systemAudio.js";
 
 const BUILT_IN = { deviceId: "id-built-in", label: "Built-in Microphone" };
 const INTERFACE = { deviceId: "id-interface", label: "USB Interface" };
@@ -22,6 +24,7 @@ function createMediaDevices(inputs = [BUILT_IN, INTERFACE], { labels = true } = 
   const listeners = new Set();
   const devices = {
     inputs: [...inputs],
+    outputs: [],
     allowed: true,
     // Labels only show once the page was allowed to listen
     labelled: labels,
@@ -36,6 +39,7 @@ function createMediaDevices(inputs = [BUILT_IN, INTERFACE], { labels = true } = 
           ? [{ kind: "audioinput", deviceId: "default", label: "Default - Built-in Microphone" }]
           : []),
         ...devices.inputs.map((input) => ({ kind: "audioinput", ...shown(input) })),
+        ...devices.outputs.map((deviceId) => ({ kind: "audiooutput", deviceId })),
       ];
     },
     async getUserMedia(constraints) {
@@ -81,11 +85,13 @@ function createMediaDevices(inputs = [BUILT_IN, INTERFACE], { labels = true } = 
 }
 
 /** What hydra does with a microphone: ask for the default one, analyse its stream. */
-function createHydra(mediaDevices) {
+function createHydra(mediaDevices, gain) {
   const a = {};
   mediaDevices.getUserMedia({ video: false, audio: true }).then((stream) => {
     a.stream = stream;
-    a.context = { createMediaStreamSource: (source) => ({ stream: source }) };
+    const asSource = (stream) => ({ stream, connect() {}, disconnect() {} });
+    a.source = asSource(stream);
+    a.context = { createMediaStreamSource: asSource, ...(gain && { createGain: () => gain }) };
     a.meyda = {
       source: { stream },
       setSource(source) {
@@ -227,6 +233,62 @@ describe("createAudioInputs", () => {
     await audioInputs.choose(null);
     expect(heard(hydra)).toBe("Built-in Microphone");
     expect(storage.values.get(AUDIO_INPUT_KEY)).toBe(null);
+  });
+
+  test("restores loopback, reconnects after an output change and closes superseded tracks", async () => {
+    const mediaDevices = createMediaDevices();
+    mediaDevices.outputs = ["speakers"];
+    const storage = createStorage(SYSTEM_AUDIO);
+    const captures = [];
+    const captureLoopback = async () => {
+      const stream = await mediaDevices.getUserMedia({ audio: true });
+      captures.push(stream);
+      return stream;
+    };
+    const audioInputs = createAudioInputs({ mediaDevices, storage, captureLoopback });
+    const hydra = audioInputs.attach(() => createHydra(mediaDevices));
+    await settle();
+    expect((await audioInputs.list()).inputs).toContainEqual(SYSTEM_AUDIO);
+    expect(audioInputs.getState()).toMatchObject({ device: SYSTEM_AUDIO, listening: true });
+    expect(captures).toHaveLength(1);
+    mediaDevices.outputs = ["headphones", "speakers"];
+    await audioInputs.refresh();
+    await settle();
+    expect(captures).toHaveLength(2);
+    expect(captures[0].getAudioTracks()[0].readyState).toBe("ended");
+    await audioInputs.choose(INTERFACE);
+    expect(heard(hydra)).toBe("USB Interface");
+    expect(captures[1].getAudioTracks()[0].readyState).toBe("ended");
+    expect(storage.values.get(AUDIO_INPUT_KEY)).toEqual(INTERFACE);
+    audioInputs.dispose();
+  });
+
+  test("keeps persisted gain before analysis when inputs change", async () => {
+    const mediaDevices = createMediaDevices();
+    const storage = createStorage();
+    storage.setJSON(AUDIO_GAIN_KEY, 6);
+    const gain = {
+      gain: {
+        value: 1,
+        setTargetAtTime(value) {
+          this.value = value;
+        },
+      },
+      disconnect() {},
+    };
+    const audioInputs = createAudioInputs({ mediaDevices, storage });
+    const hydra = audioInputs.attach(() => createHydra(mediaDevices, gain));
+    await settle();
+    expect(hydra.synth.a.meyda.source).toBe(gain);
+    expect(gain.gain.value).toBeCloseTo(1.995, 3);
+    await audioInputs.choose(INTERFACE);
+    expect(hydra.synth.a.meyda.source).toBe(gain);
+    audioInputs.setGain(-100);
+    expect(storage.values.get(AUDIO_GAIN_KEY)).toBe(-24);
+    expect(gain.gain.value).toBeCloseTo(0.063, 3);
+    audioInputs.setGain(0);
+    expect(gain.gain.value).toBe(1);
+    audioInputs.dispose();
   });
 
   test("choosing the input in use again asks for nothing", async () => {

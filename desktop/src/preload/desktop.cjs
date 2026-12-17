@@ -2,7 +2,15 @@
 // isolation; exposes a small, typed-by-convention API as window.hydractrlDesktop.
 // The web interface's DesktopOutputPlugin, DesktopMirrorPlugin and
 // DesktopMediaPlugin and the settings/loading pages use it.
-const { contextBridge, ipcRenderer, sharedTexture, webUtils } = require("electron");
+const { contextBridge, ipcRenderer, sharedTexture, webFrame, webUtils } = require("electron");
+
+// A restored source and a hidden output have no pointer gesture of their own.
+if (process.platform === "win32") {
+  contextBridge.exposeInMainWorld("hydractrlLoopback", {
+    activate: () =>
+      webFrame.executeJavaScript('window.dispatchEvent(new Event("hydractrl:loopback"))', true),
+  });
+}
 
 const STATE_CHANNEL = "desktop:state";
 const FOCUS_CHANNEL = "desktop:focus-section";
@@ -76,6 +84,7 @@ const mirror = sharedTexture
 contextBridge.exposeInMainWorld("hydractrlDesktop", {
   platform: process.platform,
   getState: () => invoke("desktop:get-state"),
+  sampleOutputAudio: () => invoke("desktop:sample-output-audio"),
   startOutput: () => invoke("desktop:start-output"),
   stopOutput: () => invoke("desktop:stop-output"),
   toggleOutput: () => invoke("desktop:toggle-output"),

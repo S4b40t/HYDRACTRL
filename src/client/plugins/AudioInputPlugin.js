@@ -1,3 +1,4 @@
+import { findAudioInput } from "../core/audioInput.js";
 /**
  * AudioInputPlugin - choose what a.fft listens to.
  *
@@ -10,7 +11,8 @@
  * run on its Syphon/Spout output, and which has no browser settings to pick
  * a microphone in.
  */
-import { findAudioInput } from "../core/audioInput.js";
+import { createAudioMonitorView } from "../core/audioMonitorView.js";
+import { SYSTEM_AUDIO } from "../core/systemAudio.js";
 
 /** The list's value for the system default, and for a chosen input that isn't connected. */
 export const DEFAULT_VALUE = "";
@@ -39,6 +41,12 @@ export function audioInputOptions({ inputs = [], defaultLabel = "", choice = nul
 /** What to say under the list, "" when a.fft listens to the chosen input. */
 export function audioInputStatus(state) {
   if (!state) return "";
+  if (state.error && state.choice?.deviceId === SYSTEM_AUDIO.deviceId) {
+    return `System audio unavailable: ${state.error}`;
+  }
+  if (state.missing && state.choice?.deviceId === SYSTEM_AUDIO.deviceId) {
+    return "System audio is unavailable here. Using the default input.";
+  }
   if (state.error && !state.listening) return `Can't listen: ${state.error}`;
   if (state.missing) return "Not connected. a.fft listens to the system default until it is back.";
   return "";
@@ -55,6 +63,45 @@ export function createAudioInputPlugin() {
       const controls = ctx.getPanels?.().stats?.audioInput;
       if (!audioInputs || !controls) return;
       const { select, status, monitor } = controls;
+      const view = controls.section ? createAudioMonitorView(controls.section, audioInputs) : null;
+      let monitorTimer;
+      let requested = false;
+      let monitoring = false;
+
+      async function pollMonitor() {
+        monitorTimer = undefined;
+        if (!monitoring || requested) return;
+        if (view.isVisible()) {
+          requested = true;
+          try {
+            const remote = await globalThis.hydractrlDesktop?.sampleOutputAudio?.();
+            if (monitoring && view.isVisible()) {
+              if (remote) audioInputs.clearMonitor();
+              const sample = remote ? remote.sample : audioInputs.sampleMonitor();
+              view.render(sample, remote?.source ?? "Preview", defaultLabel);
+            }
+          } catch (_error) {
+            if (monitoring) view.render(null, "Output", defaultLabel);
+          } finally {
+            requested = false;
+          }
+        }
+        if (monitoring && monitorTimer === undefined) {
+          monitorTimer = setTimeout(pollMonitor, view.isVisible() ? 100 : 500);
+        }
+      }
+
+      function showMonitor(visible) {
+        if (!view || visible === monitoring) return;
+        monitoring = visible;
+        if (visible) {
+          pollMonitor();
+        } else {
+          clearTimeout(monitorTimer);
+          monitorTimer = undefined;
+          audioInputs.clearMonitor();
+        }
+      }
 
       let inputs = [];
       let defaultLabel = "";
@@ -63,6 +110,7 @@ export function createAudioInputPlugin() {
 
       function render() {
         const state = audioInputs.getState();
+        view?.setGain(audioInputs.getGain());
         const { options, value } = audioInputOptions({
           inputs,
           defaultLabel,
@@ -123,12 +171,15 @@ export function createAudioInputPlugin() {
       return {
         api: {
           refresh,
+          showMonitor,
           getState: () => audioInputs.getState(),
           /** Listen to an input, `{ deviceId, label }`, or to the system default (null). */
           choose: (input) => audioInputs.choose(input),
         },
         dispose() {
           disposed = true;
+          showMonitor(false);
+          view?.dispose();
           offInput();
           select.removeEventListener("change", onPick);
         },

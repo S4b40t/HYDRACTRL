@@ -187,7 +187,8 @@ describe("createOutputSyncPlugin", () => {
     const fake = createFakeSocket();
     const { ctx } = createCtx();
     const input = { deviceId: "9f2c", label: "USB Interface" };
-    ctx.audioInputs = { getChoice: () => input };
+    let gainDb = 4;
+    ctx.audioInputs = { getChoice: () => input, getGain: () => gainDb };
     plugin = createOutputSyncPlugin({
       url: "ws://test/ws/output",
       detect: async () => true,
@@ -196,11 +197,14 @@ describe("createOutputSyncPlugin", () => {
     await flush();
 
     fake.open();
-    expect(fake.sent).toContainEqual({ type: "audio", ...input });
+    expect(fake.sent).toContainEqual({ type: "audio", ...input, gainDb: 4 });
+    gainDb = -9;
+    ctx.events.emit("audio:input", { choice: input });
+    expect(fake.sent.at(-1)).toEqual({ type: "audio", ...input, gainDb: -9 });
 
     // Back to the system default
     ctx.events.emit("audio:input", { choice: null, device: null });
-    expect(fake.sent.at(-1)).toEqual({ type: "audio", deviceId: "", label: "" });
+    expect(fake.sent.at(-1)).toEqual({ type: "audio", deviceId: "", label: "", gainDb: -9 });
   });
 
   test("says nothing of the audio input where the page has no say in it", async () => {

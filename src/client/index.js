@@ -965,7 +965,11 @@ async function init() {
         },
         {
           desktop: window.hydractrlDesktop,
+          onShowCategory: (category) => {
+            if (category === "audio") pluginHost.getApi("audio-input")?.showMonitor(true);
+          },
           onHideCategory: (category) => {
+            if (category === "audio") pluginHost.getApi("audio-input")?.showMonitor(false);
             if (category === "midi") pluginHost.getApi("midi-ui")?.cancelLearn();
           },
         },
