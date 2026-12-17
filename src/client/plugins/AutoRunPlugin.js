@@ -60,18 +60,21 @@ export function createAutoRunPlugin() {
         }
 
         if (enabled) {
+          const outputId = ctx.getFocusedOutput?.();
           clearTimeout(runTimer);
           runTimer = setTimeout(() => {
-            ctx.runCode();
+            if (ctx.getFocusedOutput?.() === outputId) ctx.runCode();
           }, RUN_DELAY_MS);
         }
       };
+      const offFocus = ctx.events.on("performance:focus", () => clearTimeout(runTimer));
       window.addEventListener("keydown", onKeyDown);
 
       return {
         api: { toggle, isEnabled: () => enabled },
         dispose() {
           clearTimeout(runTimer);
+          offFocus();
           window.removeEventListener("keydown", onKeyDown);
           if (checkbox) checkbox.removeEventListener("change", onCheckboxChange);
           preference.removeEventListener("change", onCheckboxChange);

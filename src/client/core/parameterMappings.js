@@ -41,8 +41,9 @@ export function createParameterMappings({ read, write, onChange }) {
   let active = null;
   let mappings = new Map();
   const pickups = new Map();
+  let physicalAtFocus = null;
 
-  function activate(run, slot, definitions) {
+  function activate(run, slot, definitions, savedValues) {
     const parameters = new Map();
     for (const candidate of definitions ?? []) {
       const definition = normalizeParameter(candidate);
@@ -54,6 +55,12 @@ export function createParameterMappings({ read, write, onChange }) {
       parameters,
       values: new Map([...parameters].map(([name, definition]) => [name, definition.default])),
     };
+    for (const [name, value] of savedValues ?? []) {
+      const definition = parameters.get(name);
+      if (definition && Number.isFinite(value)) {
+        active.values.set(name, Math.max(definition.min, Math.min(definition.max, value)));
+      }
+    }
     mappings = slot ? read(slot) : new Map();
     pickups.clear();
   }
@@ -131,7 +138,11 @@ export function createParameterMappings({ read, write, onChange }) {
       if (!pickups.has(name)) {
         pickups.set(
           name,
-          createParameterPickup(definition, () => active.values.get(name)),
+          createParameterPickup(
+            definition,
+            () => active.values.get(name),
+            physicalAtFocus?.get(key),
+          ),
         );
       }
       const value = pickups.get(name)(control.value);
@@ -162,7 +173,13 @@ export function createParameterMappings({ read, write, onChange }) {
         definition,
         binding: mappings.get(definition.name),
       })),
-    resetPickup: () => pickups.clear(),
+    reloadMappings: () => {
+      mappings = active?.slot ? read(active.slot) : new Map();
+    },
+    resetPickup(positions = null) {
+      physicalAtFocus = positions ? new Map(positions) : null;
+      pickups.clear();
+    },
     resetValues,
   };
 }

@@ -278,6 +278,22 @@ export function createCodeMirrorEditor(container, initialCode = "") {
   // Create an object to simplify the integration
   const editor = {
     getCode: () => view.state.doc.toString(),
+    capturePerformanceHistory: () => ({ state: view.state, tabs: new Map(tabHistory) }),
+    restorePerformanceDocument(code, selection, history) {
+      tabHistory.clear();
+      for (const [tab, value] of history?.tabs ?? []) tabHistory.set(tab, value);
+      if (history?.state) {
+        view.setState(history.state);
+        return;
+      }
+      const offset = (value) => Math.max(0, Math.min(value ?? 0, code.length));
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: code },
+        effects: historyCompartment.reconfigure(historyField.init(() => emptyHistory)),
+        selection: { anchor: offset(selection?.anchor), head: offset(selection?.head) },
+        annotations: Transaction.addToHistory.of(false),
+      });
+    },
     setCode: (code) => {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: code },

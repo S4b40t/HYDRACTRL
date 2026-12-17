@@ -195,6 +195,7 @@ export function createDesktopMirrorPlugin(options = {}) {
           return;
         }
         try {
+          ctx.previewOutput?.("a", frame);
           view.draw(frame);
           framesDrawn += 1;
           frameSize = { width: frame.displayWidth, height: frame.displayHeight };
@@ -300,6 +301,7 @@ export function createDesktopMirrorPlugin(options = {}) {
         .catch((error) => console.warn("[desktop-mirror] could not read state:", error));
 
       const offRun = ctx.events.on("sketch:run", (sketch) => {
+        if (sketch?.outputId === "b") return;
         if (!active) transforms = undefined;
         lastGood = { setup: sketch?.setup || "", main: sketch?.main || "" };
         if (sketch?.parameterRun) lastGood.parameterRun = sketch.parameterRun;

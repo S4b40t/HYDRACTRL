@@ -5,6 +5,11 @@
  */
 
 export const OUTPUT_SOCKET_PATH = "/ws/output";
+export const SECONDARY_OUTPUT_SOCKET_PATH = "/ws/output/b";
+
+export function outputSocketPath(outputId) {
+  return outputId === "b" ? SECONDARY_OUTPUT_SOCKET_PATH : OUTPUT_SOCKET_PATH;
+}
 export const CAPABILITIES_PATH = "/api/capabilities";
 
 /** ws(s):// URL of the output socket for the page's own origin. */

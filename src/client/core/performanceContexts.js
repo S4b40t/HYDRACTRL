@@ -1,0 +1,73 @@
+import { createParameterMappings } from "./parameterMappings.js";
+
+export function createPerformanceContexts({ storage, mappings, onParameters }) {
+  const contexts = new Map();
+  const physical = new Map();
+  let focused = "a";
+
+  function get(id = focused) {
+    if (!contexts.has(id)) {
+      const saved = storage.getJSON(`hydractrl-performance-${id}`) ?? {};
+      const lane = {
+        id,
+        editor: saved.editor ?? null,
+        navigation: saved.navigation ?? null,
+        xy: saved.xy ?? { nanoX: 0.5, nanoY: 0.5 },
+        running: saved.running ?? null,
+        definitions: saved.definitions ?? [],
+        slot: saved.slot,
+        runs: Promise.resolve(),
+        parameters: createParameterMappings({
+          ...mappings,
+          onChange: (state) => onParameters(id, state),
+        }),
+      };
+      if (lane.running?.parameterRun) {
+        lane.parameters.activate(
+          lane.running.parameterRun,
+          lane.slot,
+          lane.definitions,
+          saved.values,
+        );
+      }
+      contexts.set(id, lane);
+    }
+    return contexts.get(id);
+  }
+
+  function save(lane) {
+    const { id, editor, navigation, xy, running, definitions, slot } = lane;
+    storage.setJSON(`hydractrl-performance-${id}`, {
+      editor,
+      navigation,
+      xy,
+      running,
+      definitions,
+      slot,
+      values: lane.parameters.snapshot()?.values,
+    });
+  }
+
+  function focus(id) {
+    if (id !== "a" && id !== "b") return false;
+    focused = id;
+    get().parameters.reloadMappings();
+    get().parameters.resetPickup(physical);
+    return true;
+  }
+
+  const parameters = {};
+  for (const method of [
+    "getSlot",
+    "rows",
+    "isMapped",
+    "assign",
+    "configure",
+    "resetPickup",
+    "resetValues",
+  ]) {
+    parameters[method] = (...args) => get().parameters[method](...args);
+  }
+  parameters.dispatch = (control) => get().parameters.dispatch(control);
+  return { get, save, focus, parameters, physical, focused: () => focused };
+}

@@ -67,9 +67,9 @@ export function scaleParameter(definition, cc) {
 }
 
 /** One pickup state per binding. Crossing arms the control at the current value. */
-export function createParameterPickup(definition, getValue) {
+export function createParameterPickup(definition, getValue, initialPosition) {
   const { min, max, curve, takeover } = definition;
-  let previous;
+  let previous = initialPosition;
   let armed = !takeover;
   let anchor = null;
   return (cc) => {

@@ -494,6 +494,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   async function recallPending(target) {
     const { bank, slot } = target;
     const revision = directRecallRevision;
+    const outputId = options.getOutputId?.();
     recallTarget = target;
     try {
       const code = localStorage.getItem(getStorageKey(bank, slot));
@@ -501,7 +502,12 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
         notifyError(`Bank ${bank + 1}, scene ${slot + 1} is empty`);
         return;
       }
-      if (!(await loadSlot(slot, true, bank)) || revision !== directRecallRevision) return;
+      if (!(await loadSlot(slot, true, bank))) return;
+      if (outputId !== options.getOutputId?.()) {
+        options.onInactiveRecall?.(outputId, target);
+        return;
+      }
+      if (revision !== directRecallRevision) return;
       if (bank !== currentBank) showBank(bank);
       markActiveSlot(slot);
       updateBankDots();
@@ -509,7 +515,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       console.error("Could not recall scene:", error);
       notifyError("Could not recall the selected scene");
     } finally {
-      recallTarget = null;
+      if (recallTarget === target) recallTarget = null;
     }
   }
 
@@ -542,13 +548,13 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
    * The scenes (banks) and slots at a glance: the active scene and slot,
    * which scenes hold saved sketches, and which slots of the active scene do.
    */
-  function getState() {
+  function getState(bank = currentBank, slot = activeSlotIndex) {
     return {
-      scene: currentBank,
-      slot: activeSlotIndex,
+      scene: bank,
+      slot,
       scenes: [0, 1, 2, 3].map(bankHasContent),
       slots: Array.from({ length: 16 }, (_, i) =>
-        Boolean(localStorage.getItem(getStorageKey(currentBank, i))),
+        Boolean(localStorage.getItem(getStorageKey(bank, i))),
       ),
     };
   }
@@ -662,6 +668,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       // This ensures the screenshot goes to the correct slot even if we change slots later
       const targetBank = currentBank;
       const targetSlot = activeSlotIndex;
+      const outputId = options.getOutputId?.();
 
       console.log(`Saving to bank ${targetBank}, slot ${targetSlot}`);
 
@@ -678,7 +685,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       if (success) {
         // Capture screenshot with a longer delay to ensure rendering is complete
         // Pass the target bank and slot explicitly to ensure it's saved to the right place
-        captureScreenshot(targetBank, targetSlot);
+        captureScreenshot(targetBank, targetSlot, outputId);
       }
 
       // Show temporary "Saved to Slot!" notification
@@ -805,7 +812,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   // Function to capture screenshot of canvas and set as slot thumbnail
-  function captureScreenshot(bankIndex, slotIndex) {
+  function captureScreenshot(bankIndex, slotIndex, outputId = options.getOutputId?.()) {
     try {
       // We need to preserve a reference to the exact slot we're capturing for
       const targetBankIndex = bankIndex;
@@ -818,8 +825,10 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       setTimeout(() => {
         // The canvas on screen: hydra's, or the output's frames the desktop app shows instead
         const canvas =
-          document.querySelector("#hydra-canvas canvas.desktop-mirror:not([hidden])") ||
-          document.querySelector("#hydra-canvas canvas");
+          outputId === "b"
+            ? options.getOutputCanvas?.(outputId)
+            : document.querySelector("#hydra-canvas canvas.desktop-mirror:not([hidden])") ||
+              document.querySelector("#hydra-canvas canvas");
         if (!canvas) return;
 
         // Force a new animation frame to make sure rendering is complete
@@ -1490,6 +1499,16 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     getBank: () => currentBank,
     getState,
     getEditorSlot: () => editorSlot,
+    captureNavigation: () => ({ bank: currentBank, slot: activeSlotIndex, editorSlot }),
+    restoreNavigation(position) {
+      directRecallRevision += 1;
+      selection.clear();
+      recallTarget = null;
+      editorSlot = position?.editorSlot ?? null;
+      showBank(position?.bank ?? 0);
+      markActiveSlot(position?.slot ?? 0);
+      updateBankDots();
+    },
     getBankMetadata,
     setPendingDestination: selection.select,
     setPendingSlot,

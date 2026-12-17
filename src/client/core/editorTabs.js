@@ -46,6 +46,17 @@ export function createEditorTabs(editor, options = {}) {
     show,
     current: () => current,
     getTabCode,
+    snapshot() {
+      keep();
+      return { ...code, tab: current, selection: editor.getSelection?.() };
+    },
+    restore(state) {
+      code.main = state.main ?? "";
+      code.setup = state.setup ?? "";
+      current = state.tab === "setup" ? "setup" : "main";
+      editor.restorePerformanceDocument(code[current], state.selection, state.history);
+      onShow(current);
+    },
     /** Both tabs' code, `{ setup, main }`: what a run takes. */
     getAllCode: () => {
       keep();

@@ -59,6 +59,7 @@ const html = (content: string) =>
 
 // Fan-out between the UI and external render heads (see src/server/outputHub.ts)
 const outputHub = createOutputHub({ log: (message) => console.log(message) });
+const outputHubB = createOutputHub({ log: (message) => console.log(`[output-b] ${message}`) });
 
 // Images and videos for sketches at /media/ (see src/server/mediaFolder.ts).
 // Only the desktop app names a folder, and it sends a control line on stdin
@@ -111,6 +112,7 @@ const app = new Elysia()
   .get("/api/capabilities", () => ({
     name: "hydractrl",
     outputSync: true,
+    performanceContexts: 2,
     version: VERSION,
     instanceId,
   }))
@@ -125,6 +127,17 @@ const app = new Elysia()
     },
     close(ws) {
       outputHub.disconnect(ws.id);
+    },
+  })
+  .ws("/ws/output/b", {
+    open(ws) {
+      outputHubB.connect(ws.id, (text) => ws.raw.send(text));
+    },
+    message(ws, message) {
+      outputHubB.message(ws.id, message);
+    },
+    close(ws) {
+      outputHubB.disconnect(ws.id);
     },
   })
   .get("/assets/*", ({ path }) => {

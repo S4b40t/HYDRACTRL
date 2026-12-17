@@ -43,40 +43,43 @@ function subscribe(channel, callback) {
 // rendering every sketch itself. The main process forwards them as GPU
 // textures only while the page has asked for them, and stops whenever the
 // page goes away, so a frame never waits for a receiver that isn't there.
-let onMirrorFrame = null;
+const mirrorCallbacks = new Map();
 let mirrorReceiverSet = false;
 
 function receiveMirrorFrames() {
   if (mirrorReceiverSet) return;
   mirrorReceiverSet = true;
-  sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture: imported }) => {
-    let frame = null;
-    try {
-      if (onMirrorFrame) {
-        frame = imported.getVideoFrame();
-        // The page gets its own copy of the frame, and closes it
-        await onMirrorFrame(frame);
+  sharedTexture.setSharedTextureReceiver(
+    async ({ importedSharedTexture: imported }, outputId = "a") => {
+      let frame = null;
+      try {
+        const onMirrorFrame = mirrorCallbacks.get(outputId);
+        if (onMirrorFrame) {
+          frame = imported.getVideoFrame();
+          // The page gets its own copy of the frame, and closes it
+          await onMirrorFrame(frame);
+        }
+      } catch (error) {
+        console.warn("[desktop] could not show the output's frame:", error);
+      } finally {
+        frame?.close();
+        imported.release();
       }
-    } catch (error) {
-      console.warn("[desktop] could not show the output's frame:", error);
-    } finally {
-      frame?.close();
-      imported.release();
-    }
-  });
+    },
+  );
 }
 
 const mirror = sharedTexture
   ? {
-      start: (callback) => {
+      start: (callback, outputId = "a") => {
         if (typeof callback !== "function") throw new TypeError("mirror.start needs a callback");
-        onMirrorFrame = callback;
+        mirrorCallbacks.set(outputId, callback);
         receiveMirrorFrames();
-        return invoke("desktop:set-mirror", true);
+        return invoke("desktop:set-mirror", true, outputId);
       },
-      stop: () => {
-        onMirrorFrame = null;
-        return invoke("desktop:set-mirror", false);
+      stop: (outputId = "a") => {
+        mirrorCallbacks.delete(outputId);
+        return invoke("desktop:set-mirror", false, outputId);
       },
     }
   : undefined;
@@ -84,9 +87,9 @@ const mirror = sharedTexture
 contextBridge.exposeInMainWorld("hydractrlDesktop", {
   platform: process.platform,
   getState: () => invoke("desktop:get-state"),
-  sampleOutputAudio: () => invoke("desktop:sample-output-audio"),
-  startOutput: () => invoke("desktop:start-output"),
-  stopOutput: () => invoke("desktop:stop-output"),
+  sampleOutputAudio: (id) => invoke("desktop:sample-output-audio", id),
+  startOutput: (id) => invoke("desktop:start-output", id),
+  stopOutput: (id) => invoke("desktop:stop-output", id),
   toggleOutput: () => invoke("desktop:toggle-output"),
   restartOutput: () => invoke("desktop:restart-output"),
   updateSettings: (partial) => invoke("desktop:update-settings", partial),

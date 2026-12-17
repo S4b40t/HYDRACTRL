@@ -20,7 +20,11 @@
  * are sent every frame instead of every other one.
  */
 import { createReconnectingSocket } from "../core/ReconnectingSocket.js";
-import { buildOutputSocketUrl, detectOutputServer } from "../core/outputProtocol.js";
+import {
+  buildOutputSocketUrl,
+  detectOutputServer,
+  outputSocketPath,
+} from "../core/outputProtocol.js";
 
 /** How often the XY-pad values are sampled for changes (ms). */
 export const STATE_POLL_MS = 33;
@@ -54,7 +58,43 @@ export function createOutputSyncPlugin(options = {}) {
     setup(ctx) {
       const detect = options.detect || detectOutputServer;
       const socketFactory = options.socketFactory || createReconnectingSocket;
-      const url = options.url || buildOutputSocketUrl(window.location);
+      const outputId = options.outputId ?? "a";
+      const url = options.url || buildOutputSocketUrl(window.location, outputSocketPath(outputId));
+      const matches = (data) => (data?.outputId ?? "a") === outputId;
+      const pending = new Map();
+      let nextRun = 0;
+      const prefix = Math.random().toString(36).slice(2);
+      let primaryCount = 0;
+      function settle(id, result) {
+        const task = pending.get(id);
+        if (!task) return;
+        pending.delete(id);
+        clearTimeout(task.timer);
+        task.resolve(result);
+      }
+      function failPending() {
+        for (const id of pending.keys())
+          settle(id, { success: false, message: "Output B disconnected." });
+      }
+      function runPrimary(sketch) {
+        if (!socket?.isOpen() || !primaryCount) {
+          return Promise.resolve({
+            success: false,
+            message: "Start Output B before running its sketch.",
+          });
+        }
+        const id = `${prefix}-b-${++nextRun}`;
+        return new Promise((resolve) => {
+          const timer = setTimeout(
+            () => settle(id, { success: false, message: "Output B did not answer." }),
+            10000,
+          );
+          pending.set(id, { resolve, timer });
+          if (!socket.send({ ...sketch, type: "run", id })) {
+            settle(id, { success: false, message: "Output B disconnected." });
+          }
+        });
+      }
 
       let socket = null;
       let pollTimer = null;
@@ -92,7 +132,7 @@ export function createOutputSyncPlugin(options = {}) {
 
       function pushState(force = false) {
         if (!socket || !socket.isOpen()) return;
-        const state = readXyState();
+        const state = ctx.getOutputXY?.(outputId) ?? readXyState();
         if (!state) return;
         if (force || stateChanged(lastSentState, state)) {
           lastSentState = state;
@@ -131,7 +171,10 @@ export function createOutputSyncPlugin(options = {}) {
       }
 
       function handleMessage(message) {
-        if (message.type === "outputs") {
+        if (message.type === "result") {
+          settle(message.id, { ...message, runId: message.id });
+        } else if (message.type === "outputs") {
+          primaryCount = Number(message.primaries) || 0;
           const count = Number(message.count) || 0;
           if (count !== outputCount) {
             ctx.notify(
@@ -139,7 +182,7 @@ export function createOutputSyncPlugin(options = {}) {
                 ? `Output connected (${count})`
                 : `Output disconnected (${count})`,
             );
-            ctx.events.emit("output:count", { count });
+            if (outputId === "a") ctx.events.emit("output:count", { count });
           }
           outputCount = count;
         } else if (message.type === "output-error") {
@@ -148,22 +191,25 @@ export function createOutputSyncPlugin(options = {}) {
       }
 
       const offRun = ctx.events.on("sketch:run", (sketch) => {
-        pushSketch(sketch);
+        if (matches(sketch)) pushSketch(sketch);
       });
 
       function pushCurrentSketch() {
-        const sent = pushSketch(ctx.getRunningSketch?.() ?? currentSketch());
-        if (sent) pushParameters(ctx.getSketchParameters?.());
+        const saved = ctx.getRunningSketch?.(outputId);
+        const sent = pushSketch(saved ?? (outputId === "a" ? currentSketch() : null));
+        if (sent) pushParameters(ctx.getSketchParameters?.(outputId));
         return sent;
       }
 
       function pushParameters(state) {
         if (state) socket?.send({ type: "parameters", ...state });
       }
-      const offParameters = ctx.events.on("sketch:parameters", pushParameters);
+      const offParameters = ctx.events.on("sketch:parameters", (state) => {
+        if (matches(state)) pushParameters(state);
+      });
 
       const offOverlay = ctx.events.on("overlay:changed", (settings) => {
-        if (!settings || typeof settings.visible !== "boolean") return;
+        if (!matches(settings) || typeof settings?.visible !== "boolean") return;
         const { visible, slots: showSlots, blendMode, opacity, displayMode } = settings;
         overlay = {
           visible,
@@ -176,19 +222,19 @@ export function createOutputSyncPlugin(options = {}) {
       });
 
       const offEditor = ctx.events.on("overlay:editor", (snapshot) => {
-        if (!snapshot || typeof snapshot.code !== "string") return;
+        if (!matches(snapshot) || typeof snapshot?.code !== "string") return;
         editorSnapshot = snapshot;
         pushEditor();
       });
 
       const offSlots = ctx.events.on("overlay:slots", (state) => {
-        if (!state) return;
+        if (!state || !matches(state)) return;
         slots = state;
         pushSlots();
       });
 
-      const offFlash = ctx.events.on("overlay:flash", () => {
-        socket?.send({ type: "flash" });
+      const offFlash = ctx.events.on("overlay:flash", (state) => {
+        if (matches(state)) socket?.send({ type: "flash" });
       });
 
       const offAudioInput = ctx.events.on("audio:input", (state) => {
@@ -224,6 +270,8 @@ export function createOutputSyncPlugin(options = {}) {
           onClose: () => {
             lastSentState = null;
             lastAudio = null;
+            primaryCount = 0;
+            failPending();
           },
           log: (line) => console.warn(`[output-sync] ${line}`),
         });
@@ -243,9 +291,11 @@ export function createOutputSyncPlugin(options = {}) {
           isConnected: () => socket !== null && socket.isOpen(),
           outputCount: () => outputCount,
           pushSketch: pushCurrentSketch,
+          runPrimary,
         },
         dispose() {
           disposed = true;
+          failPending();
           offRun();
           offParameters();
           offOverlay();

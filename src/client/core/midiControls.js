@@ -68,8 +68,25 @@ export function normalizeNavigationProfile(profile) {
   return bindings;
 }
 
+export function createMomentaryTargets(getFocus) {
+  const targets = new Map();
+  return {
+    press(key) {
+      if (!targets.has(key)) targets.set(key, getFocus());
+      return targets.get(key);
+    },
+    release(key) {
+      const target = targets.get(key);
+      targets.delete(key);
+      return target;
+    },
+    clear: () => targets.clear(),
+  };
+}
+
 export function createNavigationControls(slots) {
   const buttonStates = new Map();
+  const takeovers = new Map();
 
   function buttonPressed(binding, control) {
     if (binding.mode === "toggle") {
@@ -87,13 +104,46 @@ export function createNavigationControls(slots) {
   }
 
   function dispatch(action, binding, control) {
-    if (action === "slot") slots.setPendingSlot(quantizeMidi(control.value, 16));
-    else if (action === "bank") slots.setPendingBank(quantizeMidi(control.value, 4));
-    else if (buttonPressed(binding, control)) {
+    if (isContinuousAction(action)) {
+      const isSlot = action === "slot";
+      const count = isSlot ? 16 : 4;
+      const value = quantizeMidi(control.value, count);
+      const latch = takeovers.get(action);
+      if (latch) {
+        const crossed =
+          latch.previous !== undefined &&
+          (latch.previous - latch.target) * (value - latch.target) < 0;
+        latch.previous = value;
+        if (value === latch.target || crossed) takeovers.delete(action);
+        return;
+      }
+      if (isSlot) slots.setPendingSlot(value);
+      else slots.setPendingBank(value);
+    } else if (buttonPressed(binding, control)) {
       if (action === "confirm") slots.confirmPendingSlot();
       else slots.cyclePendingBank(action === "previous" ? -1 : 1);
     }
   }
 
-  return { dispatch, buttonPressed, reset: () => buttonStates.clear() };
+  return {
+    dispatch,
+    buttonPressed,
+    armTakeover(bindings, physical) {
+      takeovers.clear();
+      for (const action of ["slot", "bank"]) {
+        const binding = bindings[action];
+        if (!binding) continue;
+        const position = physical?.get(controlKey(binding));
+        const isSlot = action === "slot";
+        const target = isSlot ? slots.getActiveSlotIndex() : slots.getBank();
+        const previous =
+          position === undefined ? undefined : quantizeMidi(position, isSlot ? 16 : 4);
+        if (previous !== target) takeovers.set(action, { previous, target });
+      }
+    },
+    reset() {
+      buttonStates.clear();
+      takeovers.clear();
+    },
+  };
 }

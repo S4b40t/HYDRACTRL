@@ -136,6 +136,15 @@ function main(portable) {
 
   let serverManager = null;
   let outputManager = null;
+  let secondaryOutput = null;
+  let outputAvailability = null;
+  let secondaryAutoStart = true;
+  let secondaryRoute = false;
+  let checkedOutputServer = null;
+  const dualOutputSupported = () =>
+    !dualProbe && process.platform === "win32" && Boolean(outputAvailability?.available);
+  const outputFor = (id = "a") =>
+    id === "b" ? secondaryOutput : id === "a" ? outputManager : null;
   let outputProbe = null;
   const dualProbe = process.platform === "win32" && app.commandLine.hasSwitch("dual-output-poc");
   const helperPath = packaged
@@ -156,7 +165,7 @@ function main(portable) {
   let lastLoadFailure = null;
   // The interface asked for the output's frames (DesktopMirrorPlugin). Reset
   // whenever its page goes away, until the new page asks again.
-  let mirrorRequested = false;
+  const mirrorRequested = new Set();
 
   const canChooseGraphics = packaged && process.platform === "win32";
   const settingsUrl = pathToFileURL(join(RENDERER_DIR, "settings.html")).href;
@@ -219,6 +228,9 @@ function main(portable) {
       output: outputManager
         ? outputManager.getStatus()
         : { available: false, protocol: null, state: "stopped", unavailableReason: "loading" },
+      outputB: secondaryOutput?.getStatus() ?? null,
+      dualOutputSupported: dualOutputSupported(),
+      dualOutputAvailable: dualOutputSupported() && secondaryRoute,
       settings: settingsStore.get(),
       ...(outputProbe
         ? {
@@ -273,6 +285,14 @@ function main(portable) {
       if (outputManager) {
         const output = dualProbe ? { ...settings.output, name: PROBE_A_NAME } : settings.output;
         await outputManager.applySettings(output, changed);
+      }
+      syncSecondaryOutput();
+      if (secondaryOutput) {
+        const secondaryChanges = changed
+          .filter((key) => key.startsWith("outputB."))
+          .map((key) => key.replace("outputB.", "output."));
+        if (secondaryChanges.length)
+          await secondaryOutput.applySettings(settings.outputB, secondaryChanges);
       }
       // The server we spawned switches folders straight away; one started
       // later gets the folder in its environment
@@ -330,7 +350,43 @@ function main(portable) {
   function syncMirror() {
     const main = windows?.getMainWindow();
     const live = main && !main.isDestroyed() && !main.webContents.isDestroyed();
-    outputManager?.setMirrorTarget(mirrorRequested && live ? main.webContents : null);
+    for (const id of ["a", "b"]) {
+      outputFor(id)?.setMirrorTarget(mirrorRequested.has(id) && live ? main.webContents : null);
+    }
+  }
+
+  function rendererUrl() {
+    const state = serverManager?.getState();
+    return state?.status === "ready" ? state.url : null;
+  }
+
+  function syncSecondaryOutput() {
+    const config = settingsStore.get().outputB;
+    if (!dualOutputSupported() || !secondaryRoute || !config.enabled) {
+      const previous = secondaryOutput;
+      secondaryOutput = null;
+      previous?.dispose();
+      secondaryAutoStart = true;
+      return;
+    }
+    secondaryOutput ??= createOutputManager({
+      createBridge: outputAvailability.createBridge,
+      availability: outputAvailability,
+      linkPreload: LINK_PRELOAD_PATH,
+      outputId: "b",
+      getRendererUrl: rendererUrl,
+      getOutputPath: ({ includeAlpha }) =>
+        `/output?primary&outputId=b${includeAlpha ? "&alpha" : ""}`,
+      getSettings: () => settingsStore.get().outputB,
+      onStatus: broadcast,
+      log: log.child("output-b"),
+      powerSaveBlocker,
+    });
+    syncMirror();
+    if (secondaryAutoStart && config.autoStart && rendererUrl()) {
+      secondaryAutoStart = false;
+      secondaryOutput.start();
+    }
   }
 
   function openExternal(url) {
@@ -455,6 +511,22 @@ function main(portable) {
     if (state.status === "ready") {
       lastLoadFailure = null;
       windows.loadApp(state.url);
+      if (state.mode === "attached" && checkedOutputServer !== state.url) {
+        checkedOutputServer = state.url;
+        secondaryRoute = false;
+        fetch(`${state.url}/api/capabilities`, { signal: AbortSignal.timeout(1500) })
+          .then((reply) => reply.json())
+          .then((capabilities) => {
+            if (rendererUrl() !== state.url) return;
+            secondaryRoute = capabilities.performanceContexts === 2;
+            syncSecondaryOutput();
+            broadcast();
+          })
+          .catch(() => {});
+      } else if (state.mode !== "attached") {
+        secondaryRoute = true;
+      }
+      syncSecondaryOutput();
       if (autoStartArmed && settingsStore.get().output.autoStart && outputManager) {
         const current = outputManager.getStatus().state;
         if (current !== "running" && current !== "starting") {
@@ -469,6 +541,7 @@ function main(portable) {
         }
       }
     } else if (state.status !== "stopped") {
+      checkedOutputServer = null;
       windows.showLoading();
     }
     broadcast();
@@ -481,6 +554,7 @@ function main(portable) {
     const linkStopped = link.stop();
     try {
       outputProbe?.dispose();
+      secondaryOutput?.dispose();
       outputManager?.dispose();
     } catch (error) {
       log.warn(`output dispose failed: ${describeError(error)}`);
@@ -552,7 +626,7 @@ function main(portable) {
           broadcast();
         },
         onMainPageChange: () => {
-          mirrorRequested = false;
+          mirrorRequested.clear();
           syncMirror();
         },
       });
@@ -566,33 +640,39 @@ function main(portable) {
         log,
         handlers: {
           getState: () => getAppState(),
-          async sampleOutputAudio() {
+          async sampleOutputAudio(id = "a") {
             if (
               this.sender !== windows.getMainWindow()?.webContents ||
               this.frame !== this.sender.mainFrame
             ) {
               throw new Error("Only the interface can sample output audio");
             }
-            const state = outputManager?.getStatus();
-            if (state?.state !== "running" && state?.state !== "starting") return null;
-            const primary = outputManager.getPrimaryContents();
-            const source = state.protocol;
+            const manager = outputFor(id);
+            const state = manager?.getStatus();
+            if (state?.state !== "running" && state?.state !== "starting") {
+              return id === "b" ? { source: "Spout B", sample: null } : null;
+            }
+            const primary = manager.getPrimaryContents();
+            const source = id === "b" ? `${state.protocol} B` : state.protocol;
             if (!primary || primary.isDestroyed()) return { source, sample: null };
             const sample = await primary
               .executeJavaScript("window.hydractrlOutput?.sampleAudioMonitor() ?? null")
               .catch(() => null);
             return {
               source,
-              sample: primary === outputManager.getPrimaryContents() ? sample : null,
+              sample: primary === manager.getPrimaryContents() ? sample : null,
             };
           },
-          startOutput: () => outputManager?.start() ?? false,
-          stopOutput: () => outputManager?.stop(),
+          startOutput: (id) => outputFor(id)?.start() ?? false,
+          stopOutput: (id) => {
+            if (id === "b") secondaryAutoStart = false;
+            outputFor(id)?.stop();
+          },
           toggleOutput: () => outputManager?.toggle() ?? false,
           restartOutput: () => outputManager?.restart() ?? false,
           updateSettings: (partial) => {
-            const { output, server, media, codeOverlay } = partial ?? {};
-            return updateSettings({ output, server, media, codeOverlay });
+            const { output, outputB, server, media, codeOverlay } = partial ?? {};
+            return updateSettings({ output, outputB, server, media, codeOverlay });
           },
           openSettings: (section) => {
             windows.openSettings(typeof section === "string" ? section : undefined);
@@ -625,15 +705,17 @@ function main(portable) {
             requireGraphicsSettings(this);
             return shell.openExternal(WINDOWS_GRAPHICS_SETTINGS);
           },
-          setMirror(enabled) {
+          setMirror(enabled, id = "a") {
             // Only the interface window draws the frames
             const main = windows.getMainWindow();
             if (!main || main.isDestroyed() || this.sender.id !== main.webContents.id) {
               throw new Error("Only the interface window shows the output");
             }
-            mirrorRequested = enabled === true;
+            if (id !== "a" && id !== "b") return false;
+            if (enabled === true) mirrorRequested.add(id);
+            else mirrorRequested.delete(id);
             syncMirror();
-            return mirrorRequested;
+            return mirrorRequested.has(id);
           },
         },
       });
@@ -643,6 +725,7 @@ function main(portable) {
           editor: windows.getMainWindow()?.webContents,
           settings: windows.getSettingsWindow()?.webContents,
           primary: outputManager?.getPrimaryContents(),
+          secondary: secondaryOutput?.getPrimaryContents(),
           serverUrl: serverManager?.getState().url,
           settingsUrl,
         }),
@@ -657,10 +740,8 @@ function main(portable) {
       });
 
       const availability = await loadOutputAvailability();
-      const getRendererUrl = () => {
-        const state = serverManager?.getState();
-        return state?.status === "ready" ? state.url : null;
-      };
+      outputAvailability = availability;
+      const getRendererUrl = rendererUrl;
       outputManager = createOutputManager({
         createBridge: availability.createBridge,
         availability,

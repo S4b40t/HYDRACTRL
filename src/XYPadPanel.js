@@ -6,7 +6,7 @@ import { trackPointerDrag } from "./utils/Draggable.js";
 import { savePanelPosition, setupPanelPersistence } from "./utils/PanelStorage.js";
 import { XYPhysics } from "./utils/XYPhysics.js";
 
-export function createXYPadPanel() {
+export function createXYPadPanel(performanceContexts) {
   // Create the panel container
   const panel = document.createElement("div");
   panel.className = "xy-pad-panel";
@@ -207,7 +207,18 @@ export function createXYPadPanel() {
   );
 
   // Initialize physics system
-  const physics = new XYPhysics(padArea.offsetWidth, padArea.offsetHeight, { historySize: 3 });
+  const physicsByOutput = new Map();
+  const getFocus = () => performanceContexts?.getFocus() ?? "a";
+  function getPhysics(id = getFocus()) {
+    if (!physicsByOutput.has(id)) {
+      physicsByOutput.set(
+        id,
+        new XYPhysics(padArea.offsetWidth, padArea.offsetHeight, { historySize: 3 }),
+      );
+    }
+    return physicsByOutput.get(id);
+  }
+  let coilOutput;
   const isPhysicsEnabled = true;
 
   // Track pad interaction state and physics values
@@ -258,6 +269,8 @@ export function createXYPadPanel() {
     const dyPixels = indicatorPixelY - releaseY;
 
     const velocityScale = 3; // Adjust this to control launch speed
+    const id = coilOutput ?? getFocus();
+    const physics = getPhysics(id);
     physics.vx = dxPixels * velocityScale;
     physics.vy = -dyPixels * velocityScale;
 
@@ -267,9 +280,12 @@ export function createXYPadPanel() {
 
     if (isPhysicsEnabled) {
       physics.start((px, py) => {
-        updatePosition(px, py, false);
-        window.nanoX = px;
-        window.nanoY = py;
+        if (id === getFocus()) updatePosition(px, py, false);
+        if (performanceContexts) performanceContexts.setPosition(id, px, py);
+        else {
+          window.nanoX = px;
+          window.nanoY = py;
+        }
       });
     }
   };
@@ -280,6 +296,8 @@ export function createXYPadPanel() {
 
     isCoiling = true;
     isPadActive = false; // Disable normal pad dragging/interaction
+    coilOutput = getFocus();
+    const physics = getPhysics(coilOutput);
     physics.stop(); // Stop current physics movement
 
     // Store indicator's current position in pixels as the coil's anchor
@@ -310,37 +328,43 @@ export function createXYPadPanel() {
   });
 
   // Function to update X coordinate from MIDI
-  function updateFromMIDIX(x) {
+  function updateFromMIDIX(x, id = getFocus()) {
+    const physics = getPhysics(id);
     // Stop any running physics simulation when pad is touched
     physics.stop();
     isPadActive = true;
 
     // Update physics X position (which records history)
     physics.setPositionX(x);
-    updatePosition(x, physics.y / physics.height, true);
+    if (id === getFocus()) updatePosition(x, physics.y / physics.height, true);
   }
 
   // Function to update Y coordinate from MIDI
-  function updateFromMIDIY(y) {
+  function updateFromMIDIY(y, id = getFocus()) {
+    const physics = getPhysics(id);
     // Stop any running physics simulation when pad is touched
     physics.stop();
     isPadActive = true;
 
     // Update physics Y position (which records history)
     physics.setPositionY(y);
-    updatePosition(physics.x / physics.width, y, true);
+    if (id === getFocus()) updatePosition(physics.x / physics.width, y, true);
   }
 
   // Function to handle pad release
-  function handlePadRelease() {
-    isPadActive = false;
+  function handlePadRelease(id = getFocus()) {
+    const physics = getPhysics(id);
+    if (id === getFocus()) isPadActive = false;
 
     // Start physics simulation if enabled
     if (isPhysicsEnabled) {
       physics.start((px, py) => {
-        updatePosition(px, py, false);
-        window.nanoX = px;
-        window.nanoY = py;
+        if (id === getFocus()) updatePosition(px, py, false);
+        if (performanceContexts) performanceContexts.setPosition(id, px, py);
+        else {
+          window.nanoX = px;
+          window.nanoY = py;
+        }
       });
     } else {
       physics.stop();
@@ -348,7 +372,7 @@ export function createXYPadPanel() {
   }
 
   function updatePhysicsParams() {
-    physics.updateParams({
+    getPhysics().updateParams({
       friction: Number.parseFloat(frictionControl.slider.value),
       bounce: Number.parseFloat(bounceControl.slider.value),
     });
@@ -392,6 +416,10 @@ export function createXYPadPanel() {
     updateFromMIDIX,
     updateFromMIDIY,
     handlePadRelease,
+    showPosition(x, y) {
+      getPhysics().setPosition(x, y);
+      updatePosition(x, y, false);
+    },
     togglePanel,
     isVisible: () => panel.style.visibility === "visible",
   };

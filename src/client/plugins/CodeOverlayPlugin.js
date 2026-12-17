@@ -110,6 +110,13 @@ export function createCodeOverlayPlugin(options = {}) {
       const tabs = ctx.editor?._editor;
 
       let settings = { ...DEFAULT_CODE_OVERLAY };
+      let secondarySettings = normalizeCodeOverlay(
+        ctx.storage?.getJSON("hydractrl-code-overlay-b"),
+      );
+      const getFocus = () => ctx.getFocusedOutput?.() ?? "a";
+      const settingsFor = (id) => (id === "b" ? secondarySettings : settings);
+      const send = (outputId, event, payload) =>
+        ctx.events.emit(event, outputId === "b" ? { ...payload, outputId } : payload);
       // What the store holds as far as we know: its pushes that match it are
       // echoes, or other settings changing (the desktop app pushes them all)
       let stored = null;
@@ -121,8 +128,8 @@ export function createCodeOverlayPlugin(options = {}) {
         typeof ctx.getRunningSketch === "function"
           ? ctx.getRunningSketch()
           : editorSketch(ctx.editor);
-      let snapshot = null;
-      let slots = null;
+      const snapshots = new Map();
+      const slotSnapshots = new Map();
       let uiHidden = ctx.storage?.get("hydractrl-ui-visible") === "false";
       let mirrored = false;
       let breakoutView = null;
@@ -133,26 +140,31 @@ export function createCodeOverlayPlugin(options = {}) {
       const buildSnapshot = createOverlaySnapshotBuilder();
 
       /** Read the editor and pass on what changed, while anyone looks. */
-      function publishEditor() {
-        if (!settings.visible) return;
-        const next = buildSnapshot(settings.displayMode, {
-          tab: tabs?.getCurrentTab?.() === "setup" ? "setup" : "main",
-          sketch: editorSketch(ctx.editor),
-          selection: tabs?.getSelection?.() ?? { anchor: -1, head: -1 },
-          running,
+      function publishEditor(id = getFocus()) {
+        const focusedSettings = settingsFor(id);
+        if (!focusedSettings.visible) return;
+        const draft = id === getFocus() ? null : ctx.getOutputEditor?.(id);
+        if (id !== getFocus() && !draft) return;
+        const next = buildSnapshot(focusedSettings.displayMode, {
+          tab: (draft?.tab ?? tabs?.getCurrentTab?.()) === "setup" ? "setup" : "main",
+          sketch: draft ?? editorSketch(ctx.editor),
+          selection: draft ? draft.selection : (tabs?.getSelection?.() ?? { anchor: -1, head: -1 }),
+          running: id === "a" ? running : ctx.getRunningSketch?.("b"),
         });
-        if (sameEditorSnapshot(next, snapshot)) return;
-        snapshot = next;
-        for (const target of views()) target.setEditor(snapshot);
-        ctx.events.emit("overlay:editor", snapshot);
+        if (sameEditorSnapshot(next, snapshots.get(id))) return;
+        snapshots.set(id, next);
+        if (id === "a") for (const target of views()) target.setEditor(next);
+        send(id, "overlay:editor", next);
       }
       const editorUpdates = createThrottle(publishEditor, EDITOR_UPDATE_MS, options.timers);
       const offEditor = tabs?.onUpdate?.(() => editorUpdates.schedule()) ?? (() => {});
 
       function setSlots(state) {
-        slots = normalizeSlotsState(state);
-        for (const target of views()) target.setSlots(slots);
-        ctx.events.emit("overlay:slots", slots);
+        const id = state?.outputId ?? getFocus();
+        const slots = normalizeSlotsState(state);
+        slotSnapshots.set(id, slots);
+        if (id === "a") for (const target of views()) target.setSlots(slots);
+        send(id, "overlay:slots", slots);
       }
 
       function render() {
@@ -164,11 +176,12 @@ export function createCodeOverlayPlugin(options = {}) {
           breakoutView.setShown(settings.visible);
         }
         if (controls) {
-          controls.checkbox.checked = settings.visible;
-          if (controls.slotsCheckbox) controls.slotsCheckbox.checked = settings.slots;
-          controls.blendSelect.value = settings.blendMode;
-          if (controls.displaySelect) controls.displaySelect.value = settings.displayMode;
-          controls.showOpacity(Math.round(settings.opacity * 100));
+          const selected = settingsFor(getFocus());
+          controls.checkbox.checked = selected.visible;
+          if (controls.slotsCheckbox) controls.slotsCheckbox.checked = selected.slots;
+          controls.blendSelect.value = selected.blendMode;
+          if (controls.displaySelect) controls.displaySelect.value = selected.displayMode;
+          controls.showOpacity(Math.round(selected.opacity * 100));
         }
       }
 
@@ -180,7 +193,7 @@ export function createCodeOverlayPlugin(options = {}) {
         if (changed) render();
         if (changed || announce) ctx.events.emit("overlay:changed", { ...settings });
         // The editor isn't followed while it is off: catch up
-        if (refreshEditor) editorUpdates.flush();
+        if (refreshEditor && getFocus() === "a") editorUpdates.flush();
       }
 
       /**
@@ -188,6 +201,14 @@ export function createCodeOverlayPlugin(options = {}) {
        * `persist` is false (while the opacity slider is being dragged).
        */
       function update(partial, { persist = true } = {}) {
+        if (getFocus() === "b") {
+          secondarySettings = normalizeCodeOverlay(partial, secondarySettings);
+          if (persist) ctx.storage?.setJSON("hydractrl-code-overlay-b", secondarySettings);
+          send("b", "overlay:changed", secondarySettings);
+          render();
+          editorUpdates.flush();
+          return;
+        }
         apply(normalizeCodeOverlay({ ...settings, ...partial }, settings));
         if (!persist || !store || sameCodeOverlay(settings, stored)) return;
         stored = { ...settings };
@@ -218,9 +239,21 @@ export function createCodeOverlayPlugin(options = {}) {
       if (initialSlots) setSlots(initialSlots);
       render();
 
-      ctx.setUiCycleStep?.(() => update({ visible: !settings.visible }));
+      ctx.setUiCycleStep?.(() => update({ visible: !settingsFor(getFocus()).visible }));
 
       const offs = [
+        ctx.events.on("performance:before-focus", () => editorUpdates.flush()),
+        ctx.events.on("performance:focus", () => {
+          render();
+          editorUpdates.flush();
+        }),
+        ctx.events.on("performance:connect", ({ outputId }) => {
+          send(outputId, "overlay:changed", settingsFor(outputId));
+          publishEditor(outputId);
+          if (snapshots.has(outputId)) send(outputId, "overlay:editor", snapshots.get(outputId));
+          if (slotSnapshots.has(outputId))
+            send(outputId, "overlay:slots", slotSnapshots.get(outputId));
+        }),
         ctx.events.on("ui:visibility", ({ visible } = {}) => {
           uiHidden = visible === false;
           render();
@@ -231,13 +264,16 @@ export function createCodeOverlayPlugin(options = {}) {
         }),
         // What runs now: the tag and the marks follow straight away
         ctx.events.on("sketch:run", (sketch) => {
-          running = { setup: sketch?.setup || "", main: sketch?.main || "" };
-          editorUpdates.flush();
+          const id = sketch?.outputId ?? "a";
+          if (id === "a") running = { setup: sketch?.setup || "", main: sketch?.main || "" };
+          if (id === getFocus()) editorUpdates.flush();
+          else publishEditor(id);
         }),
-        ctx.events.on("editor:flash", () => {
-          if (!settings.visible) return;
-          for (const target of views()) target.flash();
-          ctx.events.emit("overlay:flash");
+        ctx.events.on("editor:flash", (event) => {
+          const id = event?.outputId ?? getFocus();
+          if (!settingsFor(id).visible) return;
+          if (id === "a") for (const target of views()) target.flash();
+          send(id, "overlay:flash");
         }),
         ctx.events.on("slots:changed", (state) => setSlots(state)),
         // The breakout window is an output too
@@ -248,8 +284,8 @@ export function createCodeOverlayPlugin(options = {}) {
           const breakoutContainer = target?.getElementById("hydra-canvas-breakout");
           if (!breakoutContainer) return;
           breakoutView = createView(breakoutContainer, { doc: target });
-          breakoutView.setEditor(snapshot);
-          breakoutView.setSlots(slots);
+          breakoutView.setEditor(snapshots.get("a"));
+          breakoutView.setSlots(slotSnapshots.get("a"));
           render();
         }),
         ctx.events.on("breakout:closed", () => {
@@ -280,13 +316,13 @@ export function createCodeOverlayPlugin(options = {}) {
 
       return {
         api: {
-          getSettings: () => ({ ...settings }),
+          getSettings: () => ({ ...settingsFor(getFocus()) }),
           /** Change some of `{ visible, slots, blendMode, opacity }`. */
           setSettings: (partial) => update(partial),
-          toggle: () => update({ visible: !settings.visible }),
+          toggle: () => update({ visible: !settingsFor(getFocus()).visible }),
           isShown: () => view.isShown(),
           /** What the overlay shows of the editor, or null while it is off. */
-          getSnapshot: () => snapshot,
+          getSnapshot: () => snapshots.get(getFocus()) ?? null,
         },
         dispose() {
           disposed = true;

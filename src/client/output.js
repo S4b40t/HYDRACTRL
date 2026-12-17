@@ -28,7 +28,11 @@ import {
   runningSnapshot,
 } from "./core/editorSnapshot.js";
 import { installLinkClient } from "./core/linkClient.js";
-import { buildOutputSocketUrl, detectOutputServer } from "./core/outputProtocol.js";
+import {
+  buildOutputSocketUrl,
+  detectOutputServer,
+  outputSocketPath,
+} from "./core/outputProtocol.js";
 import { createPrimaryRunner } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
 import { applySketchParameters, executeSketch, readSketchParameters } from "./core/sketchRunner.js";
@@ -151,6 +155,7 @@ async function init() {
 
     let hasRunSketch = false;
     const primary = options.has("primary") && !probe;
+    const outputId = options.get("outputId") === "b" ? "b" : "a";
     if ((primary || probe) && options.has("alpha")) {
       document.documentElement.classList.add("output-alpha");
     }
@@ -264,7 +269,7 @@ async function init() {
     }
 
     socket = createReconnectingSocket({
-      url: buildOutputSocketUrl(window.location),
+      url: buildOutputSocketUrl(window.location, outputSocketPath(outputId)),
       onOpen: (link) => {
         link.send(
           primary ? { type: "hello", role: "output", primary } : { type: "hello", role: "output" },
@@ -308,6 +313,7 @@ async function init() {
       socket,
       run,
       primary,
+      outputId,
       lastSketch: () => primaryRunner?.getLastGood() ?? null,
       codeOverlay: () => ({ ...overlaySettings, shown: codeOverlay.isShown() }),
       audioInput: () => audioInputs.getState(),

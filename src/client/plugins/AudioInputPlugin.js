@@ -74,8 +74,9 @@ export function createAudioInputPlugin() {
         if (view.isVisible()) {
           requested = true;
           try {
-            const remote = await globalThis.hydractrlDesktop?.sampleOutputAudio?.();
-            if (monitoring && view.isVisible()) {
+            const outputId = ctx.getFocusedOutput?.();
+            const remote = await globalThis.hydractrlDesktop?.sampleOutputAudio?.(outputId);
+            if (monitoring && view.isVisible() && outputId === ctx.getFocusedOutput?.()) {
               if (remote) audioInputs.clearMonitor();
               const sample = remote ? remote.sample : audioInputs.sampleMonitor();
               view.render(sample, remote?.source ?? "Preview", defaultLabel);

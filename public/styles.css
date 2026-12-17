@@ -1322,3 +1322,46 @@ html {
 .performance-actions {
   flex-wrap: wrap;
 }
+
+.performance-contexts {
+  margin: 6px 0;
+  color: var(--color-text-primary);
+}
+
+.performance-contexts[hidden],
+.performance-context-grid[hidden],
+.dual-output-enabled .desktop-output {
+  display: none;
+}
+
+.performance-context-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.performance-context {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.performance-context-focus {
+  padding: 2px;
+  overflow: hidden;
+}
+
+.performance-context-focus[aria-pressed="true"] {
+  border-color: var(--color-perf-medium);
+  color: var(--color-perf-medium);
+}
+
+.performance-context-focus canvas {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  height: auto;
+  background-color: #111;
+}

@@ -61,6 +61,16 @@ export const DEFAULT_SETTINGS = Object.freeze({
     includeAlpha: false,
     preview: false,
   }),
+  outputB: Object.freeze({
+    enabled: false,
+    autoStart: true,
+    name: "HYDRACTRL B",
+    width: 1280,
+    height: 720,
+    frameRate: 30,
+    includeAlpha: true,
+    preview: false,
+  }),
   server: Object.freeze({
     port: 3000,
     allowNetwork: false,
@@ -135,26 +145,35 @@ function toFolder(value, fallback) {
 export function validateSettings(input, base = DEFAULT_SETTINGS) {
   const raw = input && typeof input === "object" ? input : {};
   const output = raw.output && typeof raw.output === "object" ? raw.output : {};
+  const outputB = raw.outputB && typeof raw.outputB === "object" ? raw.outputB : {};
+  const baseB = base.outputB ?? DEFAULT_SETTINGS.outputB;
   const server = raw.server && typeof raw.server === "object" ? raw.server : {};
   const media = raw.media && typeof raw.media === "object" ? raw.media : {};
   const link = raw.link && typeof raw.link === "object" ? raw.link : {};
   const linkDefaults = base.link ?? DEFAULT_SETTINGS.link;
   const codeOverlay = raw.codeOverlay && typeof raw.codeOverlay === "object" ? raw.codeOverlay : {};
+  const normalizeOutput = (raw, defaults) => ({
+    autoStart: toBool(raw.autoStart, defaults.autoStart),
+    name: toName(raw.name, defaults.name),
+    width: clampInt(raw.width, LIMITS.minSize, LIMITS.maxSize, defaults.width),
+    height: clampInt(raw.height, LIMITS.minSize, LIMITS.maxSize, defaults.height),
+    frameRate: clampInt(
+      raw.frameRate,
+      LIMITS.minFrameRate,
+      LIMITS.maxFrameRate,
+      defaults.frameRate,
+    ),
+    includeAlpha: toBool(raw.includeAlpha, defaults.includeAlpha),
+    preview: toBool(raw.preview, defaults.preview),
+  });
+  const a = normalizeOutput(output, base.output);
+  const b = normalizeOutput(outputB, baseB);
+  if (a.name.toLowerCase() === b.name.toLowerCase()) {
+    b.name = a.name.toLowerCase() === "hydractrl b" ? "HYDRACTRL Output B" : "HYDRACTRL B";
+  }
   return {
-    output: {
-      autoStart: toBool(output.autoStart, base.output.autoStart),
-      name: toName(output.name, base.output.name),
-      width: clampInt(output.width, LIMITS.minSize, LIMITS.maxSize, base.output.width),
-      height: clampInt(output.height, LIMITS.minSize, LIMITS.maxSize, base.output.height),
-      frameRate: clampInt(
-        output.frameRate,
-        LIMITS.minFrameRate,
-        LIMITS.maxFrameRate,
-        base.output.frameRate,
-      ),
-      includeAlpha: toBool(output.includeAlpha, base.output.includeAlpha),
-      preview: toBool(output.preview, base.output.preview),
-    },
+    output: a,
+    outputB: { ...b, enabled: toBool(outputB.enabled, baseB.enabled) },
     server: {
       port: clampInt(server.port, LIMITS.minPort, LIMITS.maxPort, base.server.port),
       allowNetwork: toBool(server.allowNetwork, base.server.allowNetwork),

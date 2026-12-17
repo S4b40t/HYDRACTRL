@@ -17,7 +17,8 @@ import { createEditorTabs } from "./core/editorTabs.js";
 import { installLinkClient } from "./core/linkClient.js";
 import { setupNavigationSettings } from "./core/navigationWindow.js";
 import { notify, notifyError } from "./core/notify.js";
-import { createParameterMappings } from "./core/parameterMappings.js";
+import { createPerformanceContexts } from "./core/performanceContexts.js";
+import { createPerformancePanel } from "./core/performancePanel.js";
 import { runWithRecovery } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
 import { createSettingsWindow } from "./core/settingsWindow.js";
@@ -51,14 +52,21 @@ const storage = createSafeStorage({
 const events = createEventBus();
 const runPrefix = Math.random().toString(36).slice(2);
 let parameterRunCount = 0;
-const parameters = createParameterMappings({
-  ...createSlotParameterStorage(storage),
-  onChange: (state) => {
-    if (window.mainHydra) applySketchParameters(window.mainHydra, state);
-    if (window.breakoutHydra) applySketchParameters(window.breakoutHydra, state);
-    events.emit("sketch:parameters", state);
+let dualEnabled = false;
+const performanceContexts = createPerformanceContexts({
+  storage,
+  mappings: createSlotParameterStorage(storage),
+  onParameters: (outputId, state) => {
+    if (outputId === "a") {
+      if (window.mainHydra) applySketchParameters(window.mainHydra, state);
+      if (window.breakoutHydra) applySketchParameters(window.breakoutHydra, state);
+    }
+    if (state) events.emit("sketch:parameters", { ...state, outputId });
   },
 });
+const parameters = performanceContexts.parameters;
+const focusedOutput = performanceContexts.focused;
+let secondarySync = null;
 
 function nextParameterRun() {
   return `${runPrefix}-${++parameterRunCount}`;
@@ -91,10 +99,6 @@ const DEFAULT_CODE = sketchSource(SKETCHES[0]);
 // desktop app runs them on its Syphon/Spout output and shows that output's
 // frames); null runs them on the main instance itself
 let mainSketchRunner = null;
-let mainRuns = Promise.resolve();
-
-// The last sketch that ran on the main instance, { setup, main }
-let runningSketch = null;
 
 // The XY pad's values, for sketches that use them. The pad and MIDI take
 // over on computers and tablets; on phones they stay centred instead of undefined.
@@ -129,7 +133,9 @@ function initEditor() {
   const tabs = createEditorTabs(editor, {
     main: DEFAULT_CODE,
     setup: savedSetupCode,
-    saveSetup: (code) => storage.set("hydractrl-setup-code", code),
+    saveSetup: (code) => {
+      if (focusedOutput() === "a") storage.set("hydractrl-setup-code", code);
+    },
     onShow: (tab) => {
       tabButtons.forEach((button) => {
         button.classList.toggle("active", button.dataset.tab === tab);
@@ -146,6 +152,11 @@ function initEditor() {
   editor.getCurrentTab = tabs.current;
   // Both tabs' code, whichever is open: setup always runs with the sketch
   editor.getAllCode = tabs.getAllCode;
+  editor.capturePerformance = () => ({
+    editor: tabs.snapshot(),
+    history: editor.capturePerformanceHistory(),
+  });
+  editor.restorePerformance = (state, history) => tabs.restore({ ...state, history });
 
   // Make the editor draggable by the handle with position persistence
   makeDraggable(editorContainer, document.getElementById("editor-handle"), "editor-panel");
@@ -218,9 +229,9 @@ function initEditor() {
     getCurrentTab: tabs.current,
     getTabCode: tabs.getTabCode,
     // The code lights up to show it ran; the code overlay flashes with it
-    flash: () => {
-      editor.flash();
-      events.emit("editor:flash");
+    flash: (outputId = focusedOutput()) => {
+      if (outputId === focusedOutput()) editor.flash();
+      events.emit("editor:flash", { outputId });
     },
     // Add the raw editor object for direct access if needed
     _editor: editor,
@@ -370,6 +381,9 @@ async function runCode(
 
     // Shared with the output page so every render head runs sketches identically
     const isMain = hydra === window.mainHydra;
+    const outputId = isMain ? focusedOutput() : "a";
+    const lane = performanceContexts.get(outputId);
+    const runningSketch = lane.running;
     const sameSketch = runningSketch?.setup === setupCode && runningSketch?.main === mainCode;
     const sketch =
       !isMain && sameSketch
@@ -378,32 +392,42 @@ async function runCode(
     if (!isMain) {
       const result = await executeSketch(hydra, sketch);
       if (!result.success) throw new Error(result.message);
-      applySketchParameters(hydra, parameters.snapshot(), true);
+      applySketchParameters(hydra, lane.parameters.snapshot(), true);
       return true;
     }
 
     // Capture the code and slot before queuing, since a later recall may edit
     // the editor while this sketch is awaiting media or a desktop response.
-    const run = mainRuns.then(async () => {
-      const result = mainSketchRunner
-        ? await mainSketchRunner(sketch)
-        : await runWithRecovery(hydra, sketch, runningSketch);
+    const run = lane.runs.then(async () => {
+      const result =
+        outputId === "b"
+          ? ((await secondarySync?.api.runPrimary(sketch)) ?? {
+              success: false,
+              message: "Start Output B before running its sketch.",
+            })
+          : mainSketchRunner
+            ? await mainSketchRunner(sketch)
+            : await runWithRecovery(hydra, sketch, lane.running);
       if (!result.success) throw new Error(result.message);
 
-      runningSketch = { ...sketch };
-      if (result.runId) runningSketch.runId = result.runId;
-      if (result.bandRanges !== undefined) runningSketch.bandRanges = result.bandRanges;
-      parameters.activate(sketch.parameterRun, slot, result.parameters);
-      events.emit("sketch:run", runningSketch);
+      lane.running = { ...sketch };
+      if (result.runId) lane.running.runId = result.runId;
+      if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
+      lane.definitions = result.parameters ?? [];
+      lane.slot = slot;
+      lane.parameters.activate(sketch.parameterRun, slot, lane.definitions);
+      if (dualEnabled) performanceContexts.save(lane);
+      events.emit("sketch:run", { ...lane.running, outputId });
 
       const breakout = window.breakoutHydra;
-      if (includeBreakout && breakout && !window.breakoutWindow?.closed) {
-        const breakoutResult = await executeSketch(breakout, runningSketch);
-        if (breakoutResult.success) applySketchParameters(breakout, parameters.snapshot(), true);
+      if (outputId === "a" && includeBreakout && breakout && !window.breakoutWindow?.closed) {
+        const breakoutResult = await executeSketch(breakout, lane.running);
+        if (breakoutResult.success)
+          applySketchParameters(breakout, lane.parameters.snapshot(), true);
         else showErrorNotification(breakoutResult.message);
       }
     });
-    mainRuns = run.catch(() => {});
+    lane.runs = run.catch(() => {});
     await run;
     return true;
   } catch (error) {
@@ -490,7 +514,12 @@ function cycleUi() {
 // Save code to local storage
 function saveCode(editor) {
   const code = editor.state.doc.toString();
-  storage.set("hydractrl-code", code);
+  if (focusedOutput() === "a") storage.set("hydractrl-code", code);
+  if (dualEnabled) {
+    const lane = performanceContexts.get();
+    lane.editor = editor._editor.capturePerformance().editor;
+    performanceContexts.save(lane);
+  }
 }
 
 // Load code from local storage
@@ -600,7 +629,23 @@ async function init() {
     const editor = initEditor(); // No longer async
     const link = installLinkClient(window);
     const hydra = await initHydra();
-    const renderLoop = createRenderLoop((dt) => hydra.tick(dt));
+    const renderLoop = createRenderLoop((dt) => {
+      if (focusedOutput() === "a") {
+        hydra.tick(dt);
+        return;
+      }
+      const x = window.nanoX;
+      const y = window.nanoY;
+      const primary = performanceContexts.get("a").xy;
+      window.nanoX = primary.nanoX;
+      window.nanoY = primary.nanoY;
+      try {
+        hydra.tick(dt);
+      } finally {
+        window.nanoX = x;
+        window.nanoY = y;
+      }
+    });
     renderLoop.start();
     window.addEventListener("pagehide", (event) => {
       if (event.persisted) return;
@@ -627,10 +672,11 @@ async function init() {
 
     // Set up event listeners
     document.getElementById("run-btn").addEventListener("click", async () => {
+      const outputId = focusedOutput();
       const success = await runCodeOnAllInstances(editor, hydra);
       if (success) {
-        editor.flash(); // The code lights up to show it ran
-        refocusEditor(editor); // Return focus to editor after successful run
+        editor.flash(outputId);
+        if (outputId === focusedOutput()) refocusEditor(editor);
       }
     });
 
@@ -661,10 +707,11 @@ async function init() {
       // Ctrl+Enter or Cmd+Enter to run code
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
+        const outputId = focusedOutput();
         runCodeOnAllInstances(editor, hydra).then((success) => {
           if (success) {
-            editor.flash(); // The code lights up to show it ran
-            editor.focus();
+            editor.flash(outputId);
+            if (outputId === focusedOutput()) editor.focus();
           }
         });
       }
@@ -794,8 +841,22 @@ async function init() {
       loadCode(editor);
     }
 
-    // Run initial code
-    await runCodeOnAllInstances(editor, hydra);
+    const initialDesktop = await window.hydractrlDesktop?.getState().catch(() => null);
+    dualEnabled = Boolean(
+      initialDesktop?.dualOutputAvailable && initialDesktop?.settings.outputB?.enabled,
+    );
+    const initialLane = performanceContexts.get("a");
+    if (dualEnabled && initialLane.running && urlSketch === null) {
+      const result = await runWithRecovery(hydra, initialLane.running, null);
+      if (result.success) applySketchParameters(hydra, initialLane.parameters.snapshot(), true);
+      else await runCodeOnAllInstances(editor, hydra);
+      if (initialLane.editor) editor._editor.restorePerformance(initialLane.editor);
+      window.nanoX = initialLane.xy.nanoX;
+      window.nanoY = initialLane.xy.nanoY;
+    } else {
+      // Run initial code
+      await runCodeOnAllInstances(editor, hydra);
+    }
 
     // Focus the editor initially
     if (!isMobile) {
@@ -803,7 +864,7 @@ async function init() {
     }
 
     // Only create certain panels based on device type
-    let statsPanel, docPanel, midiManager;
+    let statsPanel, docPanel, midiManager, outputPanel;
 
     if (!isMobile) {
       // Create the stats panel using our simple implementation
@@ -824,22 +885,64 @@ async function init() {
     // Create the slots panel (always shown, but positioned differently on mobile)
     const slotsPanel = createSlotsPanel(editor, hydra, runCodeOnAllInstances, isMobile, {
       // Don't let slot 0 overwrite a sketch that was loaded from the URL
-      keepEditorContent: urlSketch !== null,
+      keepEditorContent: urlSketch !== null || (dualEnabled && Boolean(initialLane.running)),
       // For the code overlay's scenes and slots indicator
-      onChange: (state) => events.emit("slots:changed", state),
+      getOutputId: focusedOutput,
+      getOutputCanvas: (id) => outputPanel?.getCanvas(id),
+      onInactiveRecall(id, target) {
+        const lane = performanceContexts.get(id);
+        lane.navigation = { ...target, editorSlot: target };
+        performanceContexts.save(lane);
+        events.emit("slots:changed", {
+          ...slotsPanel.getState(target.bank, target.slot),
+          outputId: id,
+        });
+      },
+      onChange: (state) => events.emit("slots:changed", { ...state, outputId: focusedOutput() }),
       onMetadataChange: () => events.emit("slots:metadata"),
     });
+    if (dualEnabled && initialLane.navigation) slotsPanel.restoreNavigation(initialLane.navigation);
     if (statsPanel) {
       setupNavigationSettings(statsPanel.slots.section, slotsPanel);
     }
 
     if (!isMobile) {
       // Initialize MIDI support with the slots panel (desktop only)
-      midiManager = createMidiManager(slotsPanel, { storage, parameters });
+      midiManager = createMidiManager(slotsPanel, {
+        storage,
+        parameters,
+        performance: {
+          getOutputId: focusedOutput,
+          isDualEnabled: () => dualEnabled,
+          remember: (key, value) => performanceContexts.physical.set(key, value),
+          getPhysical: () => performanceContexts.physical,
+          clearPhysical: () => performanceContexts.physical.clear(),
+          getXY: (id) =>
+            id === focusedOutput()
+              ? { nanoX: window.nanoX, nanoY: window.nanoY }
+              : performanceContexts.get(id).xy,
+          setXY(id, x, y) {
+            performanceContexts.get(id).xy = { nanoX: x, nanoY: y };
+            if (id === focusedOutput()) {
+              window.nanoX = x;
+              window.nanoY = y;
+            }
+          },
+        },
+      });
 
       // Create XY pad panel (desktop only)
       import("./../XYPadPanel.js").then((module) => {
-        const xyPadPanel = module.createXYPadPanel();
+        const xyPadPanel = module.createXYPadPanel({
+          getFocus: focusedOutput,
+          setPosition(id, x, y) {
+            performanceContexts.get(id).xy = { nanoX: x, nanoY: y };
+            if (id === focusedOutput()) {
+              window.nanoX = x;
+              window.nanoY = y;
+            }
+          },
+        });
         window.xyPadPanel = xyPadPanel;
 
         // Set the XY pad panel in the MIDI manager
@@ -883,6 +986,7 @@ async function init() {
     const editorPreferences = document.createElement("div");
     editorPreferences.className = "editor-preferences";
     const pluginContext = {
+      previewOutput: (id, frame) => outputPanel?.draw(id, frame),
       hydra,
       editor,
       runCode: () => runCodeOnAllInstances(editor, hydra),
@@ -897,8 +1001,14 @@ async function init() {
         mainSketchRunner = typeof runner === "function" ? runner : null;
       },
       // The last sketch that ran on the main instance, { setup, main }, or null
-      getRunningSketch: () => (runningSketch ? { ...runningSketch } : null),
-      getSketchParameters: parameters.snapshot,
+      getFocusedOutput: focusedOutput,
+      getOutputEditor: (id) => performanceContexts.get(id).editor,
+      getRunningSketch: (id = "a") => performanceContexts.get(id).running,
+      getSketchParameters: (id = "a") => performanceContexts.get(id).parameters.snapshot(),
+      getOutputXY: (id) =>
+        id === focusedOutput()
+          ? { nanoX: window.nanoX, nanoY: window.nanoY }
+          : performanceContexts.get(id).xy,
       // Add a step to Ctrl/⌘+` while the UI is hidden: the first press after
       // hiding calls step() instead of bringing the UI back; null removes it
       setUiCycleStep: (step) => {
@@ -945,6 +1055,112 @@ async function init() {
     );
     pluginHost.init();
 
+    if (initialDesktop?.dualOutputSupported && statsPanel?.performanceActions) {
+      const desktop = window.hydractrlDesktop;
+      const persistedFocus = storage.get("hydractrl-output-focus");
+      let switching = false;
+
+      function checkpoint() {
+        const lane = performanceContexts.get();
+        const captured = editor._editor.capturePerformance();
+        lane.editor = captured.editor;
+        lane.history = captured.history;
+        lane.navigation = slotsPanel.captureNavigation();
+        lane.xy = { nanoX: window.nanoX, nanoY: window.nanoY };
+        performanceContexts.save(lane);
+      }
+
+      function prepareB() {
+        const lane = performanceContexts.get("b");
+        lane.editor ??= { main: DEFAULT_CODE, setup: editor._editor.getAllCode().setup };
+        lane.running ??= { main: DEFAULT_CODE, setup: "" };
+        return lane;
+      }
+
+      function focusOutput(id) {
+        if (id === focusedOutput() || (id === "b" && !dualEnabled)) return false;
+        if (id !== "a" && id !== "b") return false;
+        events.emit("performance:before-focus", { outputId: focusedOutput() });
+        checkpoint();
+        switching = true;
+        if (id === "b") prepareB();
+        performanceContexts.focus(id);
+        const lane = performanceContexts.get();
+        editor._editor.restorePerformance(
+          lane.editor ?? { main: DEFAULT_CODE, setup: "" },
+          lane.history,
+        );
+        slotsPanel.restoreNavigation(lane.navigation);
+        midiManager?.syncFocusedScene(slotsPanel.getBank());
+        window.nanoX = lane.xy.nanoX;
+        window.nanoY = lane.xy.nanoY;
+        window.xyPadPanel?.showPosition?.(window.nanoX, window.nanoY);
+        switching = false;
+        storage.set("hydractrl-output-focus", id);
+        events.emit("performance:focus", { outputId: id });
+        outputPanel?.render();
+        return true;
+      }
+
+      outputPanel = createPerformancePanel({
+        desktop,
+        mount: statsPanel.performanceActions,
+        onFocus: focusOutput,
+        getFocus: focusedOutput,
+        getScene: (id) =>
+          id === focusedOutput()
+            ? slotsPanel.captureNavigation()
+            : performanceContexts.get(id).navigation,
+        notify,
+      });
+
+      events.on("slots:changed", () => {
+        if (dualEnabled && !switching) {
+          performanceContexts.get().navigation = slotsPanel.captureNavigation();
+          outputPanel.render();
+        }
+      });
+      let checkpointTimer;
+      editor._editor.onUpdate(() => {
+        if (!dualEnabled || switching) return;
+        clearTimeout(checkpointTimer);
+        checkpointTimer = setTimeout(checkpoint, 350);
+      });
+      window.addEventListener("pagehide", () => {
+        clearTimeout(checkpointTimer);
+        if (dualEnabled) checkpoint();
+      });
+
+      function updatePerformance(state) {
+        const enabled = Boolean(state.dualOutputAvailable && state.settings?.outputB?.enabled);
+        if (enabled && !secondarySync) {
+          dualEnabled = true;
+          prepareB();
+          secondarySync = createOutputSyncPlugin({ outputId: "b" }).setup(pluginContext);
+          desktop.mirror?.start((frame) => outputPanel.draw("b", frame), "b").catch(console.warn);
+          events.emit("performance:connect", { outputId: "b" });
+          const previous = performanceContexts.get("b").navigation;
+          if (previous) {
+            events.emit("slots:changed", {
+              ...slotsPanel.getState(previous.bank, previous.slot),
+              outputId: "b",
+            });
+          }
+        } else if (!enabled && secondarySync) {
+          if (focusedOutput() === "b") focusOutput("a");
+          secondarySync.dispose();
+          secondarySync = null;
+          desktop.mirror?.stop("b").catch(console.warn);
+          dualEnabled = false;
+        }
+        outputPanel.render(state);
+      }
+      desktop.onState(updatePerformance);
+      updatePerformance(initialDesktop);
+      if (dualEnabled && persistedFocus === "b") focusOutput("b");
+      pluginContext.focusOutput = focusOutput;
+    }
+
     if (statsPanel) {
       const about = document.createElement("button");
       about.type = "button";
@@ -985,6 +1201,10 @@ async function init() {
       storage,
       plugins: pluginHost,
       registerPlugin: (plugin) => pluginHost.register(plugin),
+      performance: {
+        getFocusedOutput: focusedOutput,
+        focus: (id) => pluginContext.focusOutput?.(id) ?? false,
+      },
     };
   } catch (error) {
     console.error("Error initializing application:", error);

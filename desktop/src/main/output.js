@@ -53,6 +53,7 @@ export function createOutputManager({
   onStatus = () => {},
   onPreviewClosed = () => {},
   linkPreload = null,
+  outputId = "a",
   log,
   powerSaveBlocker = null,
   timers = defaultTimers,
@@ -143,6 +144,7 @@ export function createOutputManager({
     if (!mirrorTarget || typeof current?.forwardFrames !== "function") return;
     try {
       const forward = current.forwardFrames(mirrorTarget, {
+        extraArgs: [outputId],
         onStatus: (result) => {
           if (bridge !== current) return;
           if (result.ok) log.info("the interface receives the output's frames");
@@ -166,6 +168,7 @@ export function createOutputManager({
    */
   function setMirrorTarget(contents) {
     const target = contents ?? null;
+    if (target === mirrorTarget) return;
     if (target === mirrorTarget) return;
     mirrorForward?.dispose();
     mirrorForward = null;

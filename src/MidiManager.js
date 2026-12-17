@@ -6,6 +6,7 @@ import { createSafeStorage } from "./client/core/Storage.js";
 import {
   NAVIGATION_ACTIONS,
   controlKey,
+  createMomentaryTargets,
   createNavigationControls,
   isContinuousAction,
   normalizeControl,
@@ -61,7 +62,10 @@ export function sceneForNote(mapping, currentScene, note) {
   return -1;
 }
 
-export function createMidiManager(slotsPanel, { storage = createSafeStorage(), parameters } = {}) {
+export function createMidiManager(
+  slotsPanel,
+  { storage = createSafeStorage(), parameters, performance } = {},
+) {
   let isNanoPad = false;
   let midiAccess = null;
   let activeDevice = null;
@@ -75,6 +79,8 @@ export function createMidiManager(slotsPanel, { storage = createSafeStorage(), p
   let statusTimer;
   const navigationControls = createNavigationControls(slotsPanel);
   const suppressed = new Set();
+  const held = createMomentaryTargets(() => performance?.getOutputId() ?? "a");
+  const xyPositions = new Map();
 
   function refresh() {
     window.updateMidiDeviceList?.();
@@ -238,7 +244,7 @@ export function createMidiManager(slotsPanel, { storage = createSafeStorage(), p
     if ((device ?? null) !== activeDevice) {
       if (activeDevice) {
         activeDevice.onmidimessage = null;
-        parameters?.resetValues?.(true);
+        if (!performance?.isDualEnabled()) parameters?.resetValues?.(true);
       }
       activeDevice = device ?? null;
       isConnected = Boolean(device);
@@ -246,6 +252,9 @@ export function createMidiManager(slotsPanel, { storage = createSafeStorage(), p
       currentScene = slotsPanel?.getBank?.() ?? 0;
       navigation = device ? normalizeNavigationProfile(storage.getJSON(profileKey(device))) : {};
       navigationControls.reset();
+      const heldOutput = held.release("xy");
+      if (heldOutput) xyPadPanel?.handlePadRelease(heldOutput);
+      performance?.clearPhysical();
       parameters?.resetPickup();
       suppressed.clear();
       controlLearn = null;
@@ -297,6 +306,21 @@ export function createMidiManager(slotsPanel, { storage = createSafeStorage(), p
     if (!control && [0x80, 0x90, 0xb0].includes(cmd)) return;
     if (control) {
       const key = controlKey(control);
+      if (control.type === "cc") performance?.remember(key, control.value);
+      if (performance && control.type === "cc" && control.number === 16 && isNanoPad) {
+        if (control.value > 0 && performance.isDualEnabled()) {
+          held.press("xy");
+          return;
+        }
+        if (control.value === 0) {
+          const id = held.release("xy");
+          if (id) {
+            xyPadPanel?.handlePadRelease(id);
+            return;
+          }
+          if (performance.isDualEnabled()) return;
+        }
+      }
       if (suppressed.has(key)) {
         if (control.value < (control.type === "cc" ? 64 : 1)) suppressed.delete(key);
         return;
@@ -336,8 +360,19 @@ export function createMidiManager(slotsPanel, { storage = createSafeStorage(), p
         }
         lastCCTime[ccKey] = now;
 
-        // Update XY pad values
+        // A pad contact stays with the output that received its first touch.
         const normalizedValue = value / 127;
+        if (performance?.isDualEnabled()) {
+          const id = held.press("xy");
+          const xy = xyPositions.get(id) ?? performance.getXY(id);
+          const next =
+            ccNum === 1 ? { ...xy, nanoX: normalizedValue } : { ...xy, nanoY: normalizedValue };
+          xyPositions.set(id, next);
+          performance.setXY(id, next.nanoX, next.nanoY);
+          if (ccNum === 1) xyPadPanel?.updateFromMIDIX(normalizedValue, id);
+          else xyPadPanel?.updateFromMIDIY(normalizedValue, id);
+          return;
+        }
         if (ccNum === 2) {
           window.nanoY = normalizedValue;
           xyPadValues.y = normalizedValue;
@@ -713,6 +748,14 @@ export function createMidiManager(slotsPanel, { storage = createSafeStorage(), p
     getActiveDevice: () => activeDevice,
     // Get current scene
     getCurrentScene: () => currentScene,
+    syncFocusedScene(scene) {
+      currentScene = scene;
+      xyPositions.clear();
+      if (performance?.isDualEnabled()) {
+        navigationControls.armTakeover(navigation, performance.getPhysical());
+      }
+      refresh();
+    },
     // Set scene and bank
     setScene: (sceneIndex) => {
       if (sceneIndex >= 0 && sceneIndex < 4) {

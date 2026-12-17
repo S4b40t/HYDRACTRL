@@ -5,7 +5,10 @@ export const LINK_IPC = Object.freeze({
   copyDiagnostics: "link:copy-diagnostics",
 });
 
-export function linkSenderRole(event, { editor, primary, settings, serverUrl, settingsUrl }) {
+export function linkSenderRole(
+  event,
+  { editor, primary, secondary, settings, serverUrl, settingsUrl },
+) {
   const { sender, senderFrame } = event;
   if (!senderFrame || senderFrame !== sender?.mainFrame) return null;
   try {
@@ -17,9 +20,16 @@ export function linkSenderRole(event, { editor, primary, settings, serverUrl, se
     if (!serverUrl || page.origin !== new URL(serverUrl).origin) return null;
     if (sender === editor && ["/", "/app"].includes(page.pathname)) return "editor";
     if (
-      sender === primary &&
       page.pathname === "/output" &&
-      ["?primary", "?primary&alpha"].includes(page.search)
+      ((sender === primary &&
+        [
+          "?primary",
+          "?primary&alpha",
+          "?primary&probe-metrics",
+          "?primary&probe-metrics&alpha",
+        ].includes(page.search)) ||
+        (sender === secondary &&
+          ["?primary&outputId=b", "?primary&outputId=b&alpha"].includes(page.search)))
     ) {
       return "primary";
     }

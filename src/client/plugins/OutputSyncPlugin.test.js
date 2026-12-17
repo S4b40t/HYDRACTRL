@@ -101,6 +101,31 @@ describe("createOutputSyncPlugin", () => {
     expect(plugin.api.isConnected()).toBe(true);
   });
 
+  test("B accepts only its addressed scene and matches acknowledgements to the request", async () => {
+    const fake = createFakeSocket();
+    const { ctx } = createCtx();
+    ctx.getRunningSketch = (id) =>
+      id === "b" ? { main: "shape(3).out()" } : { main: "osc().out()" };
+    plugin = createOutputSyncPlugin({
+      outputId: "b",
+      url: "ws://test/ws/output/b",
+      detect: async () => true,
+      socketFactory: fake.factory,
+    }).setup(ctx);
+    await flush();
+    fake.open();
+    expect(fake.sent.at(-1)).toEqual({ type: "sketch", setup: "", main: "shape(3).out()" });
+    ctx.events.emit("sketch:run", { outputId: "a", main: "noise().out()" });
+    expect(fake.sent.some((message) => message.main === "noise().out()")).toBe(false);
+    fake.receive({ type: "outputs", count: 1, primaries: 1 });
+    const run = plugin.api.runPrimary({ main: "solid().out()" });
+    const request = fake.sent.at(-1);
+    expect(request.type).toBe("run");
+    fake.receive({ type: "result", id: "other-request", success: false });
+    fake.receive({ type: "result", id: request.id, success: true });
+    expect(await run).toMatchObject({ success: true, runId: request.id });
+  });
+
   test("stays idle when there is no output server", async () => {
     const fake = createFakeSocket();
     const { ctx } = createCtx();
