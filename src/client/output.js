@@ -251,6 +251,7 @@ async function init() {
         } else if (message.type === "flash") {
           codeOverlay.flash();
         } else if (message.type === "audio") {
+          if (message.gainDb !== undefined) audioInputs.setGain(message.gainDb);
           audioInputs.choose(message);
         }
       },
@@ -268,6 +269,7 @@ async function init() {
       lastSketch: () => primaryRunner?.getLastGood() ?? null,
       codeOverlay: () => ({ ...overlaySettings, shown: codeOverlay.isShown() }),
       audioInput: () => audioInputs.getState(),
+      sampleAudioMonitor: () => audioInputs.sampleMonitor(),
     };
 
     const available = await detectOutputServer();

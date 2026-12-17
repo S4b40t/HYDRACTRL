@@ -61,12 +61,13 @@ function fakeContents(url) {
 }
 
 describe("createSecurityPolicy", () => {
-  function setup(settingsPopup) {
+  function setup(settingsPopup, platform) {
     const opened = [];
     const denied = [];
     const policy = createSecurityPolicy({
       getServerUrl: () => "http://127.0.0.1:3000",
       settingsPopup,
+      platform,
       shell: { openExternal: async (url) => opened.push(url) },
       desktopCapturer: { getSources: async () => [{ id: "screen:0", name: "Screen" }] },
       log: { warn: (m) => denied.push(m), info() {}, error() {} },
@@ -112,6 +113,30 @@ describe("createSecurityPolicy", () => {
     expect(opened).toEqual(["https://github.com/dxviie/HYDRACTRL"]);
     expect(contents.open("javascript:alert(1)").action).toBe("deny");
     expect(opened).toHaveLength(1);
+  });
+
+  test("Windows loopback uses only the app's own top-level page as its video source", async () => {
+    const { policy } = setup(undefined, "win32");
+    let handler;
+    policy.installOnSession({
+      setPermissionRequestHandler() {},
+      setPermissionCheckHandler() {},
+      setDisplayMediaRequestHandler: (callback) => {
+        handler = callback;
+      },
+    });
+    const capture = (frame) =>
+      new Promise((resolve) =>
+        handler({ frame, videoRequested: true, audioRequested: true }, resolve),
+      );
+    const output = { url: "http://127.0.0.1:3000/output?primary" };
+    output.top = output;
+    expect(await capture(output)).toEqual({ video: output, audio: "loopback" });
+    const settings = { url: "http://127.0.0.1:3000/preferences/settings.html" };
+    settings.top = settings;
+    expect(await capture(settings)).toEqual({});
+    expect(await capture({ url: output.url, top: output })).toEqual({});
+    expect(await capture(null)).toEqual({});
   });
 
   test("grants only the listed permissions to our own pages", () => {

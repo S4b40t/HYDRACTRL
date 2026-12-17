@@ -176,6 +176,7 @@ function main(portable) {
     settingsPopup: (contents, url) => windows?.settingsPopup(contents, url),
     shell,
     desktopCapturer,
+    platform: process.platform,
     log,
   });
 
@@ -541,6 +542,26 @@ function main(portable) {
         log,
         handlers: {
           getState: () => getAppState(),
+          async sampleOutputAudio() {
+            if (
+              this.sender !== windows.getMainWindow()?.webContents ||
+              this.frame !== this.sender.mainFrame
+            ) {
+              throw new Error("Only the interface can sample output audio");
+            }
+            const state = outputManager?.getStatus();
+            if (state?.state !== "running" && state?.state !== "starting") return null;
+            const primary = outputManager.getPrimaryContents();
+            const source = state.protocol;
+            if (!primary || primary.isDestroyed()) return { source, sample: null };
+            const sample = await primary
+              .executeJavaScript("window.hydractrlOutput?.sampleAudioMonitor() ?? null")
+              .catch(() => null);
+            return {
+              source,
+              sample: primary === outputManager.getPrimaryContents() ? sample : null,
+            };
+          },
           startOutput: () => outputManager?.start() ?? false,
           stopOutput: () => outputManager?.stop(),
           toggleOutput: () => outputManager?.toggle() ?? false,

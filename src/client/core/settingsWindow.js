@@ -23,7 +23,7 @@ const SHORTCUTS = {
   link: "synchronization",
 };
 
-export function createSettingsWindow(sections, { desktop, onHideCategory } = {}) {
+export function createSettingsWindow(sections, { desktop, onShowCategory, onHideCategory } = {}) {
   let popup = null;
   let openCategory = "general";
   let focusSection;
@@ -76,6 +76,7 @@ export function createSettingsWindow(sections, { desktop, onHideCategory } = {})
         group.hidden = id !== category;
         buttons.get(id).setAttribute("aria-current", String(id === category));
       }
+      onShowCategory?.(category);
       main.scrollTop = 0;
       if (SHORTCUTS[section]) {
         const field = doc.getElementById(

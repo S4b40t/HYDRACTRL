@@ -13,8 +13,12 @@
  * leaves a.fft on the system default until it is back.
  */
 
+import { inputGainAmplitude, normalizeInputGain } from "../../audioGain.js";
+import { createAudioMonitor } from "./audioMonitor.js";
 import { installSpectralAudio } from "./spectralAudio.js";
+import { SYSTEM_AUDIO, createLoopbackCapture } from "./systemAudio.js";
 
+export const AUDIO_GAIN_KEY = "hydractrl-input-gain-db";
 export const AUDIO_INPUT_KEY = "hydractrl-audio-input";
 
 // Not inputs of their own: the system default and (on Windows) the one for calls
@@ -25,6 +29,7 @@ export function normalizeAudioInput(value) {
   if (!value || typeof value !== "object") return null;
   const deviceId = typeof value.deviceId === "string" ? value.deviceId : "";
   const label = typeof value.label === "string" ? value.label : "";
+  if (deviceId === SYSTEM_AUDIO.deviceId) return SYSTEM_AUDIO;
   if (ALIASES.has(deviceId) || (!deviceId && !label)) return null;
   return { deviceId, label };
 }
@@ -86,8 +91,12 @@ const AUDIO_CAPTURE = {
  * One hydra instance's analyser and the input it listens to.
  * `report` is called whenever that changes.
  */
-function createListener(mediaDevices, report) {
+function createListener(mediaDevices, report, captureLoopback, initialGain) {
   let audio = null;
+  let gainDb = initialGain;
+  let gain = null;
+  let monitor = null;
+  let monitorTimeout;
   let spectral = null;
   let stream = null;
   let unwatch = () => {};
@@ -139,6 +148,13 @@ function createListener(mediaDevices, report) {
 
   /** A stream of the chosen input, or of the system default when it isn't connected. */
   async function open(choice) {
+    if (choice?.deviceId === SYSTEM_AUDIO.deviceId) {
+      if (captureLoopback) {
+        return { stream: await captureLoopback(), device: SYSTEM_AUDIO, missing: false };
+      }
+      const stream = await mediaDevices.getUserMedia({ video: false, audio: AUDIO_CAPTURE });
+      return { stream, device: null, missing: true };
+    }
     let labelled = true;
     if (choice) {
       const direct = choice.deviceId ? await openExact(choice.deviceId) : null;
@@ -176,11 +192,11 @@ function createListener(mediaDevices, report) {
     };
   }
 
-  async function apply() {
+  async function apply(force) {
     // hydra never asked for a microphone here, or its analyser didn't start
     if (released || (!handOver && !audio?.meyda)) return state();
     const choice = wanted;
-    if (isLive(stream) && !missing && sameAudioInput(choice, openedFor)) return state();
+    if (!force && isLive(stream) && !missing && sameAudioInput(choice, openedFor)) return state();
 
     let opened;
     try {
@@ -191,7 +207,7 @@ function createListener(mediaDevices, report) {
       report();
       return state();
     }
-    if (released) {
+    if (released || !sameAudioInput(choice, wanted)) {
       stopStream(opened.stream);
       return state();
     }
@@ -199,7 +215,13 @@ function createListener(mediaDevices, report) {
     if (!handOver) {
       try {
         const source = audio.context.createMediaStreamSource(opened.stream);
-        audio.meyda.setSource(source);
+        if (gain) {
+          source.connect(gain);
+          clearMonitor();
+          audio.source.disconnect(gain);
+        } else {
+          audio.meyda.setSource(source);
+        }
         audio.source = source;
         audio.stream = opened.stream;
       } catch (failure) {
@@ -223,8 +245,14 @@ function createListener(mediaDevices, report) {
       handOver = null;
       await Promise.resolve(); // Hydra's getUserMedia reaction exposes the source.
       if (released) return state();
+      if (audio?.context?.createGain && audio.source && audio.meyda) {
+        gain = audio.context.createGain();
+        gain.gain.value = inputGainAmplitude(gainDb);
+        audio.meyda.setSource(gain);
+        audio.source.connect(gain);
+      }
     }
-    spectral?.setSource(isLive(stream) ? audio?.source : null);
+    spectral?.setSource(isLive(stream) ? (gain ?? audio?.source) : null);
     stopStream(previous);
     unwatch = watch(stream);
     report();
@@ -232,9 +260,9 @@ function createListener(mediaDevices, report) {
   }
 
   /** Listen to a choice. Resolves to the state once it does, or can't. */
-  function use(choice) {
+  function use(choice, force = false) {
     wanted = choice;
-    const done = queue.then(apply);
+    const done = queue.then(() => apply(force));
     queue = done.catch(() => {});
     return done;
   }
@@ -276,17 +304,54 @@ function createListener(mediaDevices, report) {
     return hydra;
   }
 
+  function clearMonitor() {
+    clearTimeout(monitorTimeout);
+    monitor?.dispose();
+    monitor = null;
+  }
+
+  function sampleMonitor() {
+    const input = state();
+    if (!input.listening || audio?.context?.state !== "running" || !gain) {
+      clearMonitor();
+      return { input, signal: null };
+    }
+    monitor ??= createAudioMonitor(audio, audio.source, gain);
+    clearTimeout(monitorTimeout);
+    monitorTimeout = setTimeout(clearMonitor, 500);
+    return { input, signal: monitor.sample(performance.now()) };
+  }
+
+  function setGain(db) {
+    gainDb = db;
+    if (gain) gain.gain.setTargetAtTime(inputGainAmplitude(db), audio.context.currentTime, 0.015);
+  }
+
   function release() {
+    clearMonitor();
     released = true;
     unwatch();
     spectral?.dispose();
+    if (gain) {
+      audio.source.disconnect(gain);
+      gain.disconnect();
+    }
     stopStream(stream);
     stream = null;
     audio?.canvas?.remove();
     if (audio?.context?.state !== "closed") audio?.context?.close?.().catch(() => {});
   }
 
-  return { attach, use, release, state, needsInput: () => missing || !isLive(stream) };
+  return {
+    attach,
+    use,
+    release,
+    state,
+    setGain,
+    sampleMonitor,
+    clearMonitor,
+    needsInput: () => !isLive(stream) || (missing && wanted?.deviceId !== SYSTEM_AUDIO.deviceId),
+  };
 }
 
 /**
@@ -302,7 +367,20 @@ export function createAudioInputs(options = {}) {
   const mediaDevices =
     options.mediaDevices !== undefined ? options.mediaDevices : globalThis.navigator?.mediaDevices;
   const { storage, onChange = () => {} } = options;
+  const captureLoopback =
+    options.captureLoopback ??
+    createLoopbackCapture(globalThis.hydractrlLoopback?.activate, mediaDevices);
   let choice = normalizeAudioInput(storage?.getJSON?.(AUDIO_INPUT_KEY));
+  let gainDb = normalizeInputGain(storage?.getJSON?.(AUDIO_GAIN_KEY));
+  let disposed = false;
+  let defaultOutput;
+  let deviceRevision = 0;
+
+  async function list() {
+    const devices = await listAudioInputs(mediaDevices);
+    if (captureLoopback) devices.inputs.unshift(SYSTEM_AUDIO);
+    return devices;
+  }
   // One for each hydra instance; the first is the page's main instance
   const listeners = [];
 
@@ -317,7 +395,7 @@ export function createAudioInputs(options = {}) {
 
   /** Create a hydra instance with `create()`; its a.fft listens to the chosen input. */
   function attach(create) {
-    const listener = createListener(mediaDevices, announce);
+    const listener = createListener(mediaDevices, announce, captureLoopback, gainDb);
     const hydra = listener.attach(create, choice);
     listeners.push({ hydra, listener });
     return hydra;
@@ -340,14 +418,32 @@ export function createAudioInputs(options = {}) {
   }
 
   /** An input was plugged in or pulled out: go back to the chosen one if it had gone. */
-  function refresh() {
+  async function refresh() {
+    const revision = ++deviceRevision;
+    let outputChanged = false;
+    if (captureLoopback && mediaDevices.enumerateDevices) {
+      try {
+        const outputs = (await mediaDevices.enumerateDevices())
+          .filter((device) => device.kind === "audiooutput")
+          .map(({ deviceId, groupId, label }) => [deviceId, groupId, label]);
+        if (disposed || revision !== deviceRevision) return;
+        const signature = JSON.stringify(outputs);
+        outputChanged = defaultOutput !== undefined && signature !== defaultOutput;
+        defaultOutput = signature;
+      } catch (_error) {
+        // Track-ended events still retry if enumeration is unavailable.
+      }
+    }
+    if (disposed || revision !== deviceRevision) return;
+    const reopen = outputChanged && choice?.deviceId === SYSTEM_AUDIO.deviceId;
     for (const { listener } of listeners) {
-      if (listener.needsInput()) listener.use(choice);
+      if (reopen || listener.needsInput()) listener.use(choice, reopen);
     }
     announce();
   }
 
   mediaDevices?.addEventListener?.("devicechange", refresh);
+  if (captureLoopback) refresh();
 
   return {
     attach,
@@ -355,9 +451,22 @@ export function createAudioInputs(options = {}) {
     choose,
     refresh,
     getChoice: () => choice,
+    getGain: () => gainDb,
+    setGain(db) {
+      const next = normalizeInputGain(db);
+      if (next === gainDb) return;
+      gainDb = next;
+      storage?.setJSON?.(AUDIO_GAIN_KEY, gainDb);
+      for (const { listener } of listeners) listener.setGain(gainDb);
+      announce();
+    },
+    sampleMonitor: () =>
+      listeners[0]?.listener.sampleMonitor() ?? { input: getState(), signal: null },
+    clearMonitor: () => listeners[0]?.listener.clearMonitor(),
     getState,
-    list: () => listAudioInputs(mediaDevices),
+    list,
     dispose() {
+      disposed = true;
       mediaDevices?.removeEventListener?.("devicechange", refresh);
       for (const { listener } of listeners) listener.release();
       listeners.length = 0;

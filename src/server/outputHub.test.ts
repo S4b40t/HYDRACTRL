@@ -232,6 +232,8 @@ describe("parseIncomingMessage", () => {
       deviceId: "",
       label: "",
     });
+    expect(parseIncomingMessage({ ...input, gainDb: 100 })).toEqual({ ...input, gainDb: 24 });
+    expect(parseIncomingMessage({ ...input, gainDb: "6" })).toBe(null);
     expect(parseIncomingMessage({ type: "audio", deviceId: 3 })).toBe(null);
     expect(parseIncomingMessage({ type: "audio", label: ["USB"] })).toBe(null);
     const long = "x".repeat(MAX_AUDIO_INPUT_LENGTH + 1);
@@ -336,7 +338,7 @@ describe("createOutputHub", () => {
     const hub = createOutputHub();
     join(hub, "c1", "controller");
     const output = join(hub, "o1", "output");
-    const input = { type: "audio", deviceId: "9f2c", label: "USB Interface" } as const;
+    const input = { type: "audio", deviceId: "9f2c", label: "USB Interface", gainDb: -8 } as const;
 
     expect(hub.message("c1", input)).toBe(true);
     expect(output.at(-1)).toEqual(input);

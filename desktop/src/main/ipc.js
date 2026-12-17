@@ -9,6 +9,7 @@ import { describeError } from "./log.js";
 
 export const IPC = Object.freeze({
   getState: "desktop:get-state",
+  sampleOutputAudio: "desktop:sample-output-audio",
   startOutput: "desktop:start-output",
   stopOutput: "desktop:stop-output",
   toggleOutput: "desktop:toggle-output",

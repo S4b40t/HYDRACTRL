@@ -69,7 +69,14 @@ export function isTrustedUrl(url, origins) {
   }
 }
 
-export function createSecurityPolicy({ getServerUrl, shell, desktopCapturer, log, settingsPopup }) {
+export function createSecurityPolicy({
+  getServerUrl,
+  shell,
+  desktopCapturer,
+  platform = process.platform,
+  log,
+  settingsPopup,
+}) {
   const origins = () => serverOrigins(getServerUrl());
 
   function openExternally(url) {
@@ -95,7 +102,23 @@ export function createSecurityPolicy({ getServerUrl, shell, desktopCapturer, log
     // primary screen.
     if (typeof session.setDisplayMediaRequestHandler === "function") {
       session.setDisplayMediaRequestHandler(
-        (_request, callback) => {
+        (request, callback) => {
+          if (platform === "win32" && request.audioRequested) {
+            const frame = request.frame;
+            const page = frame?.top === frame ? URL.parse(frame?.url || "") : null;
+            const allowed = page && origins().includes(page.origin);
+            // Chromium requires a video source. Use the requesting app page, never the desktop.
+            if (
+              allowed &&
+              request.videoRequested &&
+              ["/", "/app", "/output"].includes(page.pathname)
+            ) {
+              callback({ video: frame, audio: "loopback" });
+            } else {
+              callback({});
+            }
+            return;
+          }
           desktopCapturer
             .getSources({ types: ["screen"] })
             .then((sources) => callback(sources.length > 0 ? { video: sources[0] } : {}))
@@ -104,7 +127,7 @@ export function createSecurityPolicy({ getServerUrl, shell, desktopCapturer, log
               callback({});
             });
         },
-        { useSystemPicker: true },
+        { useSystemPicker: platform !== "win32" },
       );
     }
   }

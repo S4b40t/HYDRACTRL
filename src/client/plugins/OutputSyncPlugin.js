@@ -65,6 +65,8 @@ export function createOutputSyncPlugin(options = {}) {
       let slots = null;
       // undefined where the page has no say in the audio input
       let audioInput = ctx.audioInputs?.getChoice?.();
+      let audioGain = ctx.audioInputs?.getGain?.();
+      let lastAudio = null;
       let pollMs = STATE_POLL_MS;
       let disposed = false;
 
@@ -115,11 +117,17 @@ export function createOutputSyncPlugin(options = {}) {
 
       function pushAudioInput() {
         if (!socket || audioInput === undefined) return false;
-        return socket.send({
+        const configuration = {
           type: "audio",
           deviceId: audioInput?.deviceId || "",
           label: audioInput?.label || "",
-        });
+          ...(audioGain === undefined ? {} : { gainDb: audioGain }),
+        };
+        const key = JSON.stringify(configuration);
+        if (key === lastAudio) return false;
+        if (!socket.send(configuration)) return false;
+        lastAudio = key;
+        return true;
       }
 
       function handleMessage(message) {
@@ -179,6 +187,7 @@ export function createOutputSyncPlugin(options = {}) {
 
       const offAudioInput = ctx.events.on("audio:input", (state) => {
         audioInput = state?.choice ?? null;
+        audioGain = ctx.audioInputs?.getGain?.();
         pushAudioInput();
       });
 
@@ -208,6 +217,7 @@ export function createOutputSyncPlugin(options = {}) {
           onMessage: handleMessage,
           onClose: () => {
             lastSentState = null;
+            lastAudio = null;
           },
           log: (line) => console.warn(`[output-sync] ${line}`),
         });
