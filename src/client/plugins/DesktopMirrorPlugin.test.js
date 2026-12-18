@@ -176,16 +176,19 @@ function createFakeBridge() {
   const bridge = {
     state: { output: { state: "stopped" } },
     onFrame: null,
+    onSecondaryFrame: null,
     started: 0,
     stopped: 0,
     mirror: {
-      start: async (onFrame) => {
-        bridge.onFrame = onFrame;
+      start: async (onFrame, id) => {
+        if (id === "b") bridge.onSecondaryFrame = onFrame;
+        else bridge.onFrame = onFrame;
         bridge.started += 1;
         return true;
       },
-      stop: async () => {
-        bridge.onFrame = null;
+      stop: async (id) => {
+        if (id === "b") bridge.onSecondaryFrame = null;
+        else bridge.onFrame = null;
         bridge.stopped += 1;
         return false;
       },
@@ -196,7 +199,10 @@ function createFakeBridge() {
       return () => listeners.delete(callback);
     },
     setOutput(state) {
-      bridge.state = { output: { state } };
+      bridge.apply({ ...bridge.state, output: { state } });
+    },
+    apply(state) {
+      bridge.state = state;
       for (const listener of listeners) listener(bridge.state);
     },
   };
@@ -207,11 +213,16 @@ function createFakeView() {
   const view = {
     mirrored: false,
     drawn: [],
+    visibleWidth: null,
     failDraw: false,
     disposed: false,
     draw(frame) {
       if (view.failDraw) throw new Error("cannot draw");
       view.drawn.push(frame.displayWidth);
+      view.visibleWidth = frame.displayWidth;
+    },
+    clear() {
+      view.visibleWidth = null;
     },
     show(mirrored) {
       view.mirrored = mirrored;
@@ -246,7 +257,7 @@ afterEach(() => {
   for (const spy of consoleSpies) spy.mockRestore();
 });
 
-async function setup({ editorCode = "osc(1).out()" } = {}) {
+async function setup({ editorCode = "osc(1).out()", initialFocus = "a" } = {}) {
   const bridge = createFakeBridge();
   const socket = createFakeSocket();
   const view = createFakeView();
@@ -264,12 +275,15 @@ async function setup({ editorCode = "osc(1).out()" } = {}) {
   let runner = null;
   const events = createEventBus();
   const changes = [];
+  const previews = [];
   events.on("mirror:changed", ({ active }) => changes.push(active));
   const ctx = {
     hydra: { id: "main" },
     editor: { _editor: { getAllCode: () => ({ setup: "", main: editorCode }) } },
     events,
     isMobile: false,
+    getFocusedOutput: () => initialFocus,
+    previewOutput: (id, frame) => previews.push([id, frame.displayWidth]),
     renderLoop: {
       start: loop.start,
       stop: loop.stop,
@@ -303,6 +317,7 @@ async function setup({ editorCode = "osc(1).out()" } = {}) {
     loop,
     events,
     changes,
+    previews,
     runner: () => runner,
     /** The output running, its page connected with a sketch, and `count` frames. */
     async goLive(count = SETTLE_FRAMES) {
@@ -316,6 +331,79 @@ async function setup({ editorCode = "osc(1).out()" } = {}) {
 }
 
 describe("createDesktopMirrorPlugin", () => {
+  async function goDual(t) {
+    await t.goLive();
+    t.bridge.apply({
+      ...t.bridge.state,
+      dualOutputAvailable: true,
+      settings: { outputB: { enabled: true } },
+      outputB: { state: "running", width: 960, height: 540 },
+    });
+    t.events.emit("performance:primary", { ready: true });
+  }
+
+  test("draws the focused source at full width and forwards both small previews", async () => {
+    const t = await setup();
+    await goDual(t);
+    const a = frame();
+    const b = frame(960, 540);
+    t.bridge.onFrame(a);
+    t.bridge.onSecondaryFrame(b);
+    expect(t.view.visibleWidth).toBe(1920);
+    expect(t.previews.slice(-2)).toEqual([
+      ["a", 1920],
+      ["b", 960],
+    ]);
+    expect([a.closed, b.closed]).toEqual([true, true]);
+
+    const runner = t.runner();
+    t.events.emit("performance:focus", { outputId: "b" });
+    expect(t.view.visibleWidth).toBeNull();
+    t.bridge.onFrame(frame());
+    expect(t.view.visibleWidth).toBeNull();
+    t.bridge.onSecondaryFrame(frame(960, 540));
+    expect(t.view.visibleWidth).toBe(960);
+    t.events.emit("performance:focus", { outputId: "a" });
+    t.bridge.onSecondaryFrame(frame(960, 540));
+    expect(t.view.visibleWidth).toBeNull();
+    t.bridge.onFrame(frame());
+    expect(t.view.visibleWidth).toBe(1920);
+    expect(t.runner()).toBe(runner);
+    expect(t.executed).toEqual([""]);
+    expect(t.bridge.started).toBe(2);
+    expect(t.bridge.stopped).toBe(0);
+    t.plugin.dispose();
+  });
+
+  test("clears an unavailable focused output until fresh matching frames resume", async () => {
+    const t = await setup({ initialFocus: "b" });
+    await goDual(t);
+    const sendB = (width = 960, height = 540) => t.bridge.onSecondaryFrame(frame(width, height));
+    sendB();
+    expect(t.view.visibleWidth).toBe(960);
+    t.events.emit("performance:primary", { ready: false });
+    t.bridge.onFrame(frame());
+    sendB();
+    expect(t.view.visibleWidth).toBeNull();
+    expect(t.view.mirrored).toBe(true);
+    t.events.emit("performance:primary", { ready: true });
+    sendB();
+    t.bridge.apply({ ...t.bridge.state, outputB: { state: "starting", width: 800, height: 600 } });
+    sendB();
+    expect(t.view.visibleWidth).toBeNull();
+    t.bridge.apply({ ...t.bridge.state, outputB: { state: "running", width: 800, height: 600 } });
+    sendB();
+    expect(t.view.visibleWidth).toBeNull();
+    sendB(800, 600);
+    expect(t.view.visibleWidth).toBe(800);
+    t.clock.advance(STALL_MS + 1000);
+    expect(t.view.visibleWidth).toBeNull();
+    t.bridge.apply({ output: { state: "stopped" } });
+    expect(t.bridge.onSecondaryFrame).toBeNull();
+    expect(t.view.mirrored).toBe(false);
+    t.plugin.dispose();
+  });
+
   test("does nothing outside the desktop app", () => {
     const plugin = createDesktopMirrorPlugin({ bridge: null });
     expect(plugin.setup({ events: createEventBus() })).toBeUndefined();

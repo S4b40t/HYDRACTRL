@@ -250,9 +250,9 @@ describe("createCodeOverlayPlugin", () => {
     expect(view.shown).toBe(true);
 
     // In the desktop app the output's own frames carry it
-    events.emit("mirror:changed", { active: true });
+    events.emit("mirror:display", { active: true });
     expect(view.shown).toBe(false);
-    events.emit("mirror:changed", { active: false });
+    events.emit("mirror:display", { active: false });
     expect(view.shown).toBe(true);
   });
 

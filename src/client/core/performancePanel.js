@@ -92,11 +92,7 @@ export function createPerformancePanel({ desktop, mount, onFocus, getFocus, getS
         ? `Bank ${selected.bank + 1} · Scene ${selected.slot + 1}`
         : "Bank 1 · Scene 1";
       view.status.textContent = output?.error || (active ? `${output.fps ?? "…"} FPS` : "Stopped");
-      if (!active && lastFrame.has(id)) {
-        const canvas = view.canvas;
-        canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
-        lastFrame.delete(id);
-      }
+      if (!active) clear(id);
       view.start.textContent = `${active ? "Stop" : "Start"} ${id.toUpperCase()}`;
       view.start.dataset.live = String(active);
       const size = `${format.width}:${format.height}`;
@@ -114,6 +110,12 @@ export function createPerformancePanel({ desktop, mount, onFocus, getFocus, getS
   }
 
   const lastFrame = new Map();
+  function clear(id) {
+    if (!lastFrame.delete(id)) return;
+    const { canvas } = views.get(id);
+    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+  }
+
   function draw(id, frame) {
     if (panel.hidden || outputs.hidden || document.body.classList.contains("ui-hidden")) return;
     const now = performance.now();
@@ -135,5 +137,10 @@ export function createPerformancePanel({ desktop, mount, onFocus, getFocus, getS
     lastFrame.set(id, now);
   }
 
-  return { render, draw, getCanvas: (id) => (lastFrame.has(id) ? views.get(id)?.canvas : null) };
+  return {
+    render,
+    draw,
+    clear,
+    getCanvas: (id) => (lastFrame.has(id) ? views.get(id)?.canvas : null),
+  };
 }

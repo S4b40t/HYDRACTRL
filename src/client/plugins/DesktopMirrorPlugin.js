@@ -11,10 +11,9 @@
  * show in the editor. A sketch that fails leaves the last one that worked on
  * the output.
  *
- * The interface renders on its own again, with the last sketch that worked,
- * whenever the output can't be shown: it is stopped or restarting, its page
- * isn't connected, or its frames stop coming. In a browser there is no
- * bridge and the plugin does nothing.
+ * In dual-output mode the canvas shows the focused sender, or clears when
+ * that sender is unavailable. The single-output local fallback and A's
+ * sketch runner are independent of the selected view.
  */
 import { createReconnectingSocket } from "../core/ReconnectingSocket.js";
 import { buildOutputSocketUrl } from "../core/outputProtocol.js";
@@ -81,6 +80,9 @@ export function createMirrorView(localCanvas, doc = document) {
       }
       context.drawImage(frame, 0, 0, width, height);
     },
+    clear() {
+      canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    },
     /** Show the output's frames (true) or the main hydra canvas (false). */
     show(mirrored) {
       canvas.hidden = !mirrored;
@@ -140,6 +142,13 @@ export function createDesktopMirrorPlugin(options = {}) {
       let connected = false;
       let primaries = 0;
       let active = false;
+      let dual = false;
+      let focused = "a";
+      let showing = false;
+      let secondaryReady = false;
+      let aStatus;
+      let bStatus;
+      let lastSecondaryFrameAt = null;
       let framesSinceReady = 0;
       let framesDrawn = 0;
       let frameSize = null;
@@ -154,12 +163,26 @@ export function createDesktopMirrorPlugin(options = {}) {
         return outputReady({ outputRunning, connected, primaries });
       }
 
+      function present() {
+        const next = dual || active;
+        if (showing === next) return;
+        showing = next;
+        view.show(showing);
+        ctx.events.emit("mirror:display", { active: showing });
+      }
+
+      function invalidate(id) {
+        if (id === "b") lastSecondaryFrameAt = null;
+        ctx.clearOutputPreview?.(id);
+        if (dual && id === focused) view.clear();
+      }
+
       function activate() {
         if (active || disposed) return;
         active = true;
         ctx.setSketchRunner(runOnOutput);
         ctx.renderLoop.stop();
-        view.show(true);
+        present();
         // Let go of what the main instance was showing: cameras, playing videos
         execute(ctx.hydra, { setup: "", main: "" });
         console.info("[desktop-mirror] showing the output's frames");
@@ -172,9 +195,11 @@ export function createDesktopMirrorPlugin(options = {}) {
         active = false;
         framesSinceReady = 0;
         ctx.setSketchRunner(null);
-        view.show(false);
+        invalidate("a");
+        present();
         if (restore) {
-          execute(ctx.hydra, lastGood ?? editorSketch(ctx.editor)).then(() => {
+          const draft = focused === "a" ? editorSketch(ctx.editor) : ctx.getOutputEditor?.("a");
+          execute(ctx.hydra, lastGood ?? draft ?? { setup: "", main: "" }).then(() => {
             applySketchParameters(ctx.hydra, ctx.getSketchParameters?.(), true);
           });
         }
@@ -186,17 +211,29 @@ export function createDesktopMirrorPlugin(options = {}) {
       function update(reason) {
         if (ready()) return;
         framesSinceReady = 0;
+        if (!active) invalidate("a");
         deactivate(reason);
       }
 
-      function onFrame(frame) {
-        if (disposed) {
-          frame?.close?.();
-          return;
-        }
+      function onFrame(id, frame) {
         try {
-          ctx.previewOutput?.("a", frame);
-          view.draw(frame);
+          if (disposed) return;
+          const isA = id === "a";
+          if (dual) {
+            const status = isA ? aStatus : bStatus;
+            if (!(isA ? ready() : secondaryReady && status?.state === "running")) return;
+            if (
+              status?.width &&
+              (status.width !== frame.displayWidth || status.height !== frame.displayHeight)
+            )
+              return;
+          } else if (!isA) return;
+          if (id === focused) view.draw(frame);
+          ctx.previewOutput?.(id, frame);
+          if (!isA) {
+            lastSecondaryFrameAt = now();
+            return;
+          }
           framesDrawn += 1;
           frameSize = { width: frame.displayWidth, height: frame.displayHeight };
           lastFrameAt = now();
@@ -291,7 +328,36 @@ export function createDesktopMirrorPlugin(options = {}) {
       socket.connect();
 
       function applyState(state) {
-        outputRunning = state?.output?.state === "running";
+        if (disposed) return;
+        const enabled = Boolean(state?.dualOutputAvailable && state.settings?.outputB?.enabled);
+        if (enabled !== dual) {
+          dual = enabled;
+          view.clear();
+          if (dual) {
+            focused = ctx.getFocusedOutput?.() ?? "a";
+            bridge.mirror
+              .start((frame) => onFrame("b", frame), "b")
+              .catch((error) =>
+                console.warn("[desktop-mirror] could not receive Output B:", error),
+              );
+          } else {
+            focused = "a";
+            secondaryReady = false;
+            invalidate("b");
+            bridge.mirror.stop("b").catch(() => {});
+          }
+          present();
+        }
+        const changed = (previous, next) =>
+          previous?.since !== next?.since ||
+          previous?.width !== next?.width ||
+          previous?.height !== next?.height ||
+          previous?.state !== next?.state;
+        if (dual && changed(aStatus, state?.output)) invalidate("a");
+        if (dual && changed(bStatus, state?.outputB)) invalidate("b");
+        aStatus = state?.output;
+        bStatus = state?.outputB;
+        outputRunning = aStatus?.state === "running";
         update("the output stopped");
       }
       const unsubscribe = bridge.onState(applyState);
@@ -307,13 +373,24 @@ export function createDesktopMirrorPlugin(options = {}) {
         if (sketch?.parameterRun) lastGood.parameterRun = sketch.parameterRun;
         if (sketch?.bandRanges !== undefined) lastGood.bandRanges = sketch.bandRanges;
       });
+      const offFocus = ctx.events.on("performance:focus", ({ outputId }) => {
+        if (!dual || outputId === focused) return;
+        focused = outputId;
+        view.clear();
+      });
+      const offSecondary = ctx.events.on("performance:primary", ({ ready }) => {
+        secondaryReady = ready;
+        if (!ready) invalidate("b");
+      });
 
       const stallTimer = timers.setInterval(() => {
         if (active && now() - lastFrameAt > STALL_MS) deactivate("the output's frames stopped");
+        if (lastSecondaryFrameAt !== null && now() - lastSecondaryFrameAt > STALL_MS)
+          invalidate("b");
       }, 1000);
 
       Promise.resolve()
-        .then(() => bridge.mirror.start(onFrame))
+        .then(() => bridge.mirror.start((frame) => onFrame("a", frame)))
         .catch((error) => console.warn("[desktop-mirror] could not receive the output:", error));
 
       return {
@@ -336,6 +413,9 @@ export function createDesktopMirrorPlugin(options = {}) {
             .catch(() => {});
           unsubscribe?.();
           offRun();
+          offFocus();
+          offSecondary();
+          if (dual) bridge.mirror.stop("b").catch(() => {});
           timers.clearInterval(stallTimer);
           failPending("Stopped");
           deactivate("the mirror was turned off");

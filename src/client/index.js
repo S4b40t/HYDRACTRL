@@ -988,6 +988,7 @@ async function init() {
     editorPreferences.className = "editor-preferences";
     const pluginContext = {
       previewOutput: (id, frame) => outputPanel?.draw(id, frame),
+      clearOutputPreview: (id) => outputPanel?.clear(id),
       hydra,
       editor,
       runCode: () => runCodeOnAllInstances(editor, hydra),
@@ -1139,7 +1140,6 @@ async function init() {
           dualEnabled = true;
           prepareB();
           secondarySync = createOutputSyncPlugin({ outputId: "b" }).setup(pluginContext);
-          desktop.mirror?.start((frame) => outputPanel.draw("b", frame), "b").catch(console.warn);
           events.emit("performance:connect", { outputId: "b" });
           const previous = performanceContexts.get("b").navigation;
           if (previous) {
@@ -1152,7 +1152,6 @@ async function init() {
           if (focusedOutput() === "b") focusOutput("a");
           secondarySync.dispose();
           secondarySync = null;
-          desktop.mirror?.stop("b").catch(console.warn);
           dualEnabled = false;
         }
         outputPanel.render(state);

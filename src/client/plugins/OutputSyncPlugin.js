@@ -65,6 +65,13 @@ export function createOutputSyncPlugin(options = {}) {
       let nextRun = 0;
       const prefix = Math.random().toString(36).slice(2);
       let primaryCount = 0;
+      function setPrimaries(count) {
+        const wasReady = primaryCount > 0;
+        primaryCount = count;
+        if (outputId === "b" && wasReady !== count > 0) {
+          ctx.events.emit("performance:primary", { ready: count > 0 });
+        }
+      }
       function settle(id, result) {
         const task = pending.get(id);
         if (!task) return;
@@ -174,7 +181,7 @@ export function createOutputSyncPlugin(options = {}) {
         if (message.type === "result") {
           settle(message.id, { ...message, runId: message.id });
         } else if (message.type === "outputs") {
-          primaryCount = Number(message.primaries) || 0;
+          setPrimaries(Number(message.primaries) || 0);
           const count = Number(message.count) || 0;
           if (count !== outputCount) {
             ctx.notify(
@@ -270,7 +277,7 @@ export function createOutputSyncPlugin(options = {}) {
           onClose: () => {
             lastSentState = null;
             lastAudio = null;
-            primaryCount = 0;
+            setPrimaries(0);
             failPending();
           },
           log: (line) => console.warn(`[output-sync] ${line}`),
@@ -295,6 +302,7 @@ export function createOutputSyncPlugin(options = {}) {
         },
         dispose() {
           disposed = true;
+          setPrimaries(0);
           failPending();
           offRun();
           offParameters();

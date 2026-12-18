@@ -258,7 +258,7 @@ export function createCodeOverlayPlugin(options = {}) {
           uiHidden = visible === false;
           render();
         }),
-        ctx.events.on("mirror:changed", ({ active } = {}) => {
+        ctx.events.on("mirror:display", ({ active } = {}) => {
           mirrored = active === true;
           render();
         }),
