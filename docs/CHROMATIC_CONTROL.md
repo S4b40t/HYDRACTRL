@@ -146,3 +146,44 @@ includes a predefined Palette. The custom hues are transient.
 | Navigation and entry point | `src/SlotsPanel.js`, `src/client/core/sceneConfirmation.js`, `navigationWindow.js`, `src/client/index.js` |
 | Parameters and renderers | `src/client/core/parameterMappings.js`, `performanceContexts.js`, `sketchRunner.js`, `primaryRunner.js`, `src/client/output.js` |
 | Desktop and output relay | `src/client/plugins/DesktopMirrorPlugin.js`, `OutputSyncPlugin.js`, `src/server/outputHub.ts`, `outputHub.test.ts` |
+
+## Notebook rehearsal in Arena
+
+The rehearsal used a separate copy of the Windows test build and an unsaved
+Arena 7.29.0 composition. The user placed Rehearsal A on Layer 1 and
+Rehearsal B on Layer 2. Both senders were 1280×720 with a 60 FPS target and
+alpha enabled.
+
+Arena initially showed black on both playing clips. Closing the other
+HYDRACTRL instance reduced load. Arena's renderer was the NVIDIA GTX 960M
+and the rehearsal copy used the Intel HD 530. Applying the High performance
+GPU preference to the rehearsal executable and restarting it restored both
+Arena feeds. Arena motion sampling found live frames on the composition.
+HYDRACTRL reported about 55–60 FPS per sender in the normal spot checks
+after the change. Those observations are not a continuous drop count.
+
+The user staged Palette 12 from their controller on Output B. We added Bank
+4, Scene 1 in the detached navigation window. The complete cue stayed
+pending through B → A → B, and one Confirm moved only B from Patch Fever
+to Living Matter. Reconnecting its sender preserved the committed raw
+Palette value of 44.725806451612904, which resolves to Palette 12. A remained
+on Deforming Eyes throughout. Living Matter initially lacked its two
+source videos in this profile. Copies of the two installed media files
+were added to the rehearsal profile. The local media server returned
+partial content for both and Living Matter displayed moving imagery after
+the B sender was restarted.
+
+The pending palette grid overlapped the docked navigation controls at
+the notebook's 1920×1080 desktop size. The detached cue panel let us see
+and use Confirm while the grid was visible.
+
+The operator reported that the notebook trackpad gesture and Palette and
+Chroma pickup both worked on A. The running A state showed the original
+Deforming Eyes scene with MIDI control re-engaged.
+
+For the Arena alpha check, a temporary red calibration shape on B was
+opaque in the center and transparent around it. At full layer opacity
+with Alpha blend, the Arena monitor showed the red shape over visible
+Deforming Eyes from A. The original Living Matter cue and Arena blend and
+opacity were restored. Arena and the rehearsal copy were left open with
+both clips playing in the unsaved composition.
