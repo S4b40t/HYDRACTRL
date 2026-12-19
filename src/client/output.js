@@ -33,7 +33,7 @@ import {
   detectOutputServer,
   outputSocketPath,
 } from "./core/outputProtocol.js";
-import { createPrimaryRunner } from "./core/primaryRunner.js";
+import { createPrimaryRunner, isPaletteTransition, runWithRecovery } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
 import { applySketchParameters, executeSketch, readSketchParameters } from "./core/sketchRunner.js";
 import { copyTransformMetadata } from "./core/transformMetadata.js";
@@ -133,10 +133,12 @@ async function init() {
     renderLoop = createRenderLoop(
       probeMetrics
         ? (dt) => {
-            hydra.tick(dt);
+            if (!isPaletteTransition(hydra)) hydra.tick(dt);
             renderTicks += 1;
           }
-        : (dt) => hydra.tick(dt),
+        : (dt) => {
+            if (!isPaletteTransition(hydra)) hydra.tick(dt);
+          },
     );
     renderLoop.start();
 
@@ -185,6 +187,7 @@ async function init() {
     let followsEditor = false;
     let overlaySnapshot = null;
     let parameterState = null;
+    let lastRendered = null;
     let outputRuns = Promise.resolve();
 
     function queueRun(task) {
@@ -227,9 +230,12 @@ async function init() {
       }
       const result = primaryRunner
         ? await primaryRunner.runSketch(sketch, { runId })
-        : await executeSketch(hydra, sketch);
+        : sketch.initialPalette === undefined
+          ? await executeSketch(hydra, sketch)
+          : await runWithRecovery(hydra, sketch, lastRendered);
       if (result.skipped) return result;
       if (result.success) {
+        lastRendered = sketch;
         showRunning(sketch);
         applySketchParameters(hydra, parameterState, true);
       } else {
@@ -245,6 +251,7 @@ async function init() {
         setup: message.setup,
         main: message.main,
         parameterRun: message.parameterRun,
+        initialPalette: message.initialPalette,
       };
       let result;
       try {
@@ -258,6 +265,7 @@ async function init() {
       if (!result.success) reply.message = result.message;
       if (result.bandRanges !== undefined) reply.bandRanges = result.bandRanges;
       if (result.parameters) reply.parameters = result.parameters;
+      if (result.catalog) reply.catalog = result.catalog;
       if (result.success) reply.transforms = copyTransformMetadata(hydra.generator?.glslTransforms);
       socket?.send(reply);
     }

@@ -281,6 +281,7 @@ export function createDesktopMirrorPlugin(options = {}) {
           pending.set(id, { resolve, timer });
           const message = { type: "run", id, setup: sketch.setup, main: sketch.main };
           if (sketch.parameterRun) message.parameterRun = sketch.parameterRun;
+          if (sketch.initialPalette !== undefined) message.initialPalette = sketch.initialPalette;
           const sent = socket?.send(message) ?? false;
           if (!sent) {
             settle(id, { success: false, message: "Not connected", reason: "no-output" });
@@ -295,6 +296,7 @@ export function createDesktopMirrorPlugin(options = {}) {
           if (active) transforms = result.transforms;
           const run = { success: true, runId: id };
           if (result.parameters) run.parameters = result.parameters;
+          if (result.catalog) run.catalog = result.catalog;
           if (result.bandRanges !== undefined) run.bandRanges = result.bandRanges;
           return run;
         }
@@ -371,6 +373,7 @@ export function createDesktopMirrorPlugin(options = {}) {
         if (!active) transforms = undefined;
         lastGood = { setup: sketch?.setup || "", main: sketch?.main || "" };
         if (sketch?.parameterRun) lastGood.parameterRun = sketch.parameterRun;
+        if (sketch?.initialPalette !== undefined) lastGood.initialPalette = sketch.initialPalette;
         if (sketch?.bandRanges !== undefined) lastGood.bandRanges = sketch.bandRanges;
       });
       const offFocus = ctx.events.on("performance:focus", ({ outputId }) => {

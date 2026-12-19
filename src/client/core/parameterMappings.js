@@ -37,12 +37,16 @@ export function normalizeParameterMappings(input) {
   return mappings;
 }
 
-export function createParameterMappings({ read, write, onChange }) {
+export function createParameterMappings({ read, write, onChange, onPalette }) {
+  let catalog = null;
+  let customHues = null;
   let active = null;
   let mappings = new Map();
   const pickups = new Map();
 
-  function activate(run, slot, definitions, savedValues) {
+  function activate(run, slot, definitions, savedValues, nextCatalog = null) {
+    catalog = nextCatalog;
+    customHues = null;
     const parameters = new Map();
     for (const candidate of definitions ?? []) {
       const definition = normalizeParameter(candidate);
@@ -105,6 +109,7 @@ export function createParameterMappings({ read, write, onChange }) {
     return active?.parameters.size
       ? {
           parameterRun: active.run,
+          ...(customHues ? { customHues } : {}),
           values: [...active.values].map(([name, value]) => {
             const articulation = mappings.get(name)?.articulation;
             return articulation ? [name, value, articulation] : [name, value];
@@ -116,7 +121,8 @@ export function createParameterMappings({ read, write, onChange }) {
   function resetValues(directOnly = false) {
     pickups.clear();
     if (!active) return;
-    let changed = false;
+    let changed = !directOnly && Boolean(customHues);
+    if (!directOnly) customHues = null;
     for (const [name, definition] of active.parameters) {
       if (directOnly && definition.takeover) continue;
       if (active.values.get(name) !== definition.default) {
@@ -141,7 +147,9 @@ export function createParameterMappings({ read, write, onChange }) {
         );
       }
       const value = pickups.get(name)(control.value);
-      if (value !== undefined && value !== active.values.get(name)) {
+      if (value !== undefined && name === "Palette" && catalog) {
+        if (!onPalette?.(value)) setPalette(value, false);
+      } else if (value !== undefined && value !== active.values.get(name)) {
         active.values.set(name, value);
         onChange(snapshot());
       }
@@ -150,8 +158,35 @@ export function createParameterMappings({ read, write, onChange }) {
     return false;
   }
 
+  function setPalette(value, resetPickup = true) {
+    if (!catalog) return false;
+    const changed = customHues || active.values.get("Palette") !== value;
+    customHues = null;
+    active.values.set("Palette", value);
+    if (resetPickup) pickups.delete("Palette");
+    if (changed) onChange(snapshot());
+    return true;
+  }
+
+  function setCustom(hues, chroma) {
+    if (!catalog) return false;
+    customHues = hues;
+    pickups.delete("Palette");
+    const definition = active.parameters.get("Chroma");
+    if (catalog.kind === "phosphor" && definition && Number.isFinite(chroma)) {
+      active.values.set("Chroma", Math.max(definition.min, Math.min(definition.max, chroma)));
+      pickups.delete("Chroma");
+    }
+    onChange(snapshot());
+    return true;
+  }
+
   return {
     activate,
+    setPalette,
+    setCustom,
+    getCatalog: () => catalog,
+    getValue: (name) => active?.values.get(name),
     assign,
     configure,
     dispatch,

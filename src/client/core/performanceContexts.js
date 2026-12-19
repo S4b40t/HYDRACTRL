@@ -1,6 +1,6 @@
 import { createParameterMappings } from "./parameterMappings.js";
 
-export function createPerformanceContexts({ storage, mappings, onParameters }) {
+export function createPerformanceContexts({ storage, mappings, onParameters, onPalette }) {
   const contexts = new Map();
   const physical = new Map();
   let focused = "a";
@@ -20,6 +20,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters }) {
         parameters: createParameterMappings({
           ...mappings,
           onChange: (state) => onParameters(id, state),
+          onPalette: (value) => onPalette?.(id, value),
         }),
       };
       if (lane.running?.parameterRun) {
@@ -28,6 +29,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters }) {
           lane.slot,
           lane.definitions,
           saved.values,
+          saved.catalog,
         );
       }
       contexts.set(id, lane);
@@ -45,6 +47,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters }) {
       definitions,
       slot,
       values: lane.parameters.snapshot()?.values,
+      catalog: lane.parameters.getCatalog(),
     });
   }
 

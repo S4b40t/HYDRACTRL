@@ -39,6 +39,7 @@
  */
 
 import { normalizeInputGain } from "../audioGain.js";
+import { normalizeCatalog, normalizeHues } from "../client/core/chromaticControl.js";
 import { CODE_DISPLAY_MODES, normalizeProjection } from "../client/core/editorSnapshot.js";
 import {
   MAX_PARAMETERS,
@@ -66,6 +67,7 @@ export interface SketchMessage {
   /** The run that produced this sketch, when a primary output ran it first. */
   runId?: string;
   parameterRun?: string;
+  initialPalette?: number;
   /** Custom ranges already in effect before a successful sketch ran. */
   bandRanges?: BandRanges;
 }
@@ -76,6 +78,7 @@ export interface RunMessage {
   setup: string;
   main: string;
   parameterRun?: string;
+  initialPalette?: number;
 }
 
 export interface ResultMessage {
@@ -83,6 +86,7 @@ export interface ResultMessage {
   id: string;
   success: boolean;
   message?: string;
+  catalog?: NonNullable<ReturnType<typeof normalizeCatalog>>;
   parameters?: NonNullable<ReturnType<typeof normalizeParameter>>[];
   transforms?: NonNullable<ReturnType<typeof copyTransformMetadata>>;
   bandRanges?: BandRanges;
@@ -91,6 +95,7 @@ export interface ResultMessage {
 export interface ParametersMessage {
   type: "parameters";
   parameterRun: string;
+  customHues?: [number, number];
   values: [string, number, NonNullable<ReturnType<typeof normalizeArticulation>>?][];
 }
 
@@ -305,6 +310,12 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       const sketch: SketchMessage = { type: "sketch", ...code };
       if (isRunId(message.runId)) sketch.runId = message.runId;
       if (isRunId(message.parameterRun)) sketch.parameterRun = message.parameterRun;
+      if (
+        isFiniteNumber(message.initialPalette) &&
+        message.initialPalette >= 0 &&
+        message.initialPalette <= 127
+      )
+        sketch.initialPalette = message.initialPalette;
       if (message.bandRanges !== undefined) {
         try {
           sketch.bandRanges =
@@ -320,6 +331,12 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       if (!code || !isRunId(message.id)) return null;
       const run: RunMessage = { type: "run", id: message.id, ...code };
       if (isRunId(message.parameterRun)) run.parameterRun = message.parameterRun;
+      if (
+        isFiniteNumber(message.initialPalette) &&
+        message.initialPalette >= 0 &&
+        message.initialPalette <= 127
+      )
+        run.initialPalette = message.initialPalette;
       return run;
     }
     case "result": {
@@ -334,6 +351,8 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
           return definition ? [definition] : [];
         });
       }
+      const catalog = result.success && normalizeCatalog(message.catalog);
+      if (catalog) result.catalog = catalog;
       if (result.success && message.transforms !== undefined) {
         result.transforms = copyTransformMetadata(message.transforms);
       }
@@ -363,7 +382,13 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
         }
       }
       if (!values.length) return null;
-      return { type: "parameters", parameterRun: message.parameterRun, values };
+      const hues = normalizeHues(message.customHues);
+      return {
+        type: "parameters",
+        parameterRun: message.parameterRun,
+        values,
+        ...(hues ? { customHues: [hues[0], hues[1]] } : {}),
+      };
     }
     case "state": {
       const state: StateMessage = { type: "state" };

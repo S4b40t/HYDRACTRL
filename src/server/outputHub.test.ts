@@ -32,6 +32,31 @@ const RUN = { type: "run", id: "run-1", setup: "", main: "osc(3).out()" } as con
 const SKETCH = { type: "sketch", setup: "a.setBins(6)", main: "osc(10).out()" } as const;
 
 describe("parseIncomingMessage", () => {
+  test("routes confirmed initial palettes, renderer catalogs and output-local custom hues", () => {
+    for (const code of [RUN, SKETCH]) {
+      expect(parseIncomingMessage({ ...code, initialPalette: 124 })).toMatchObject({
+        initialPalette: 124,
+      });
+    }
+    const catalog = {
+      kind: "phosphor",
+      entries: Array.from({ length: 32 }, () => ["Color", ["#123456", "#abcdef"]]),
+    };
+    expect(
+      parseIncomingMessage({ type: "result", id: RUN.id, success: true, catalog }),
+    ).toMatchObject({
+      catalog: {
+        kind: "phosphor",
+        entries: catalog.entries.map(([name, colors]) => [name, colors, false]),
+      },
+    });
+    const state = { type: "parameters", parameterRun: "run-1", values: [["Palette", 124]] };
+    expect(parseIncomingMessage({ ...state, customHues: [0, 359] })).toMatchObject({
+      customHues: [0, 359],
+    });
+    expect(parseIncomingMessage({ ...state, customHues: [360, 10] })).toEqual(state);
+  });
+
   test("preserves recognized MIDI articulation overrides with validated targets", () => {
     expect(
       parseIncomingMessage({

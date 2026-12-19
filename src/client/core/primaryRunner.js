@@ -24,6 +24,8 @@ import {
 
 /** How many run ids to remember for skipping their broadcasts. */
 export const REMEMBERED_RUNS = 32;
+const paletteTransitions = new WeakSet();
+export const isPaletteTransition = (hydra) => paletteTransitions.has(hydra);
 
 function normalize(sketch) {
   const code = {
@@ -32,6 +34,7 @@ function normalize(sketch) {
   };
   if (sketch?.parameterRun) code.parameterRun = sketch.parameterRun;
   if (sketch?.bandRanges !== undefined) code.bandRanges = sketch.bandRanges;
+  if (Number.isFinite(sketch?.initialPalette)) code.initialPalette = sketch.initialPalette;
   return code;
 }
 
@@ -46,13 +49,18 @@ export async function runWithRecovery(
   const syntaxError = checkSyntax(sketch);
   if (syntaxError) return { success: false, message: syntaxError };
   const previous = readSketchParameters(hydra);
-  const result = await execute(hydra, sketch);
-  if (result.success) return result;
-  if (lastGood) {
-    await execute(hydra, lastGood);
-    applySketchParameters(hydra, previous, true);
+  if (sketch.initialPalette !== undefined) paletteTransitions.add(hydra);
+  try {
+    const result = await execute(hydra, sketch);
+    if (result.success) return result;
+    if (lastGood) {
+      await execute(hydra, lastGood);
+      applySketchParameters(hydra, previous, true);
+    }
+    return { success: false, message: result.message || "Unknown error" };
+  } finally {
+    paletteTransitions.delete(hydra);
   }
-  return { success: false, message: result.message || "Unknown error" };
 }
 
 export function createPrimaryRunner({

@@ -9,6 +9,7 @@
  * caller (toast on the UI, console + relay on an output).
  */
 
+import { customColors, normalizeCatalog, normalizeHues } from "./chromaticControl.js";
 import { createSketchParameters } from "./sketchParameters.js";
 
 const runningParameters = new WeakMap();
@@ -17,12 +18,18 @@ export function applySketchParameters(hydra, state, immediate = false) {
   const active = runningParameters.get(hydra);
   if (!active || !state || active.run !== state.parameterRun) return false;
   active.registry.apply(state.values, immediate);
+  const hues = normalizeHues(state.customHues);
+  active.colors = hues && active.catalog ? customColors(hues, active.catalog.kind) : null;
+  active.hues = hues;
   return true;
 }
 
 export function readSketchParameters(hydra) {
   const active = runningParameters.get(hydra);
-  return active ? { parameterRun: active.run, values: active.registry.values() } : null;
+  if (!active) return null;
+  const state = { parameterRun: active.run, values: active.registry.values() };
+  if (active.hues) state.customHues = active.hues;
+  return state;
 }
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
@@ -71,6 +78,7 @@ function buildSketchFunction(code) {
   return new AsyncFunction(
     "hydra",
     "midiParam",
+    "hydractrlPalette",
     "a",
     `
       // Set global h variable to hydra for convenience
@@ -121,9 +129,24 @@ export function checkSketchSyntax({ setup = "", main = "" } = {}) {
  */
 export async function executeSketch(
   hydra,
-  { setup = "", main = "", parameterRun, bandRanges } = {},
+  { setup = "", main = "", parameterRun, bandRanges, initialPalette } = {},
 ) {
   const registry = createSketchParameters();
+  const state = { run: parameterRun, registry, catalog: null, hues: null, colors: null };
+  let paletteGetter;
+  function register(name, options) {
+    const getter = registry.register(name, options);
+    if (name === "Palette" && options.min === 0 && options.max === 127) paletteGetter = getter;
+    return getter;
+  }
+  function registerPalette(selector, kind, entries) {
+    if (typeof selector !== "function" || selector !== paletteGetter || state.catalog)
+      return () => null;
+    state.catalog = normalizeCatalog({ kind, entries });
+    if (!state.catalog) return () => null;
+    if (Number.isFinite(initialPalette)) registry.apply([["Palette", initialPalette]], true);
+    return () => state.colors;
+  }
   const previousVideos = sourceVideos(hydra);
   try {
     runningParameters.delete(hydra);
@@ -140,14 +163,21 @@ export async function executeSketch(
     // A syntax error in the sketch throws here, at construction time
     const fn = buildSketchFunction(code);
 
-    const result = await fn(hydra, registry.register, audio ?? globalThis.a);
+    const result = await fn(hydra, register, registerPalette, audio ?? globalThis.a);
+    if (result?.success && initialPalette !== undefined && !state.catalog) {
+      return {
+        success: false,
+        message: "The destination scene does not support palette confirmation.",
+      };
+    }
     if (result?.success) {
       const parameters = registry.definitions();
       const successfulRun = { success: true };
       if (parameters.length) {
-        runningParameters.set(hydra, { run: parameterRun, registry });
+        runningParameters.set(hydra, state);
         successfulRun.parameters = parameters;
       }
+      if (state.catalog) successfulRun.catalog = state.catalog;
       if (startingBands !== undefined) successfulRun.bandRanges = startingBands;
       return successfulRun;
     }
