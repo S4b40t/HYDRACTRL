@@ -33,6 +33,8 @@ for (const [from, to] of [
   ["desktop/scripts/HydractrlPortable.cmd", "HydractrlPortable.cmd"],
   ["desktop/scripts/PORTABLE-README.md", "START HERE.md"],
   ["docs/MIDI.md", "MIDI.md"],
+  ["docs/CHROMATIC_CONTROL.md", "CHROMATIC_CONTROL.md"],
+  ["scripts/migrate-biotech-color-control.mjs", "migrate-biotech-color-control.mjs"],
   ["docs/EDITOR-QOL.md", "EDITOR-QOL.md"],
   ["docs/SPECTRAL_ANALYSIS.md", "SPECTRAL_ANALYSIS.md"],
   ["docs/SIGNATURE-ASSIST.md", "SIGNATURE-ASSIST.md"],

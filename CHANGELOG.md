@@ -8,6 +8,13 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.unified.4] - 2026-12-19
+
+- Add trackpad custom palettes and a MIDI preview of the active Biotech Codex.
+- Confirm staged Palette, Bank, and Scene in one action on the focused output.
+- Carry forward independent dual Spout outputs, focused preview, and Windows loopback audio.
+- Include a Biotech 1.20.0 Setup migration utility and the notebook rehearsal results.
+
 ## [1.2.2-portable.unified.3] - 2026-11-28
 
 - Give MIDI parameters independent attack and release durations and easing functions.

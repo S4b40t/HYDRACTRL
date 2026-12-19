@@ -15,6 +15,13 @@ Use **Settings → Navigation** to configure Automatic or Manual confirmation an
 
 The [MIDI easing diagnostic](midi-easing/README.md) contains a six-lane Setup and Sketch. Use it to compare smoothing durations and custom easing curves.
 
+## Chromatic Control
+
+Open **Settings → Color Control** for the trackpad picker and MIDI Palette preview. Existing
+Biotech Setup files require the palette adapter before the new controls appear on a sketch.
+See [Chromatic Control](CHROMATIC_CONTROL.md) for migration, confirmation, and the notebook
+rehearsal results. The supplied `migrate-biotech-color-control.mjs` writes a new Setup file.
+
 ## Editor
 
 Press Tab to accept a completion. Callable completions put the cursor inside the parentheses and display available parameter hints. See [Signature Assist](SIGNATURE-ASSIST.md) for keyboard controls and supported completions.
