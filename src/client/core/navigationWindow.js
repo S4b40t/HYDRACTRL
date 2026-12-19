@@ -43,7 +43,7 @@ const WINDOW_HTML = `<!doctype html>
   <div id="scenes" role="group" aria-label="Scenes"></div>
   <footer>
     <div><p id="active"></p><p id="pending" role="status"></p></div>
-    <button id="confirm" disabled>Confirm scene</button>
+    <button id="confirm" disabled>Confirm</button>
   </footer>
 </body>
 </html>`;
@@ -61,6 +61,7 @@ function showPreselector(doc, slots, close) {
   let activeBank;
   let activeSlot;
   let pending;
+  let pendingPalette;
   function button(parent, action) {
     const element = doc.createElement("button");
     element.type = "button";
@@ -147,10 +148,15 @@ function showPreselector(doc, slots, close) {
     pendingLabel.textContent = pending
       ? `Pending · ${destinationLabel(pending.bank, pending.slot)}`
       : "";
-    confirm.disabled = !pending;
+    if (pendingPalette !== undefined)
+      pendingLabel.textContent +=
+        (pending ? " · " : "Pending · ") +
+        `Palette ${Math.floor(Math.round(pendingPalette) / 4) + 1}`;
+    confirm.disabled = !pending && pendingPalette === undefined;
   }
 
-  return (bank, slot, destination) => {
+  return (bank, slot, destination, palette) => {
+    pendingPalette = palette;
     activeBank = bank;
     activeSlot = slot;
     pending = destination;

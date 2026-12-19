@@ -25,9 +25,10 @@ export function createSceneRecalls(getOutputId) {
       const recall = { target };
       active.set(outputId, recall);
       try {
-        if (!(await load()) || active.get(outputId) !== recall) return;
+        if (!(await load()) || active.get(outputId) !== recall) return false;
         if (outputId === getOutputId()) onFocused(target);
         else onUnfocused?.(outputId, target);
+        return true;
       } finally {
         if (active.get(outputId) === recall) active.delete(outputId);
       }
@@ -35,8 +36,18 @@ export function createSceneRecalls(getOutputId) {
   };
 }
 
-export function createSceneConfirmation({ getActive, getDelay, getMode, recall, onChange }) {
+export function createSceneConfirmation({
+  getActive,
+  getDelay,
+  getMode,
+  recall,
+  applyPalette,
+  onChange,
+}) {
   let pending = null;
+  let palette;
+  let revision = 0;
+  let paletteRevision = 0;
   let timer = null;
   let inFlight = null;
   let ready = null;
@@ -49,32 +60,46 @@ export function createSceneConfirmation({ getActive, getDelay, getMode, recall, 
 
   function clear() {
     cancelTimer();
-    if (!pending) return;
+    if (!pending && palette === undefined) return;
     pending = null;
+    palette = undefined;
+    paletteRevision++;
+    revision++;
     onChange();
   }
 
   async function confirm() {
-    if (!pending) return;
+    if (!pending && palette === undefined) return;
     cancelTimer();
-    if (inFlight) {
-      if (pending !== inFlight) ready = pending;
+    if (inFlight !== null) {
+      if (revision !== inFlight) ready = revision;
       return;
     }
     const target = pending;
-    inFlight = target;
+    const value = palette;
+    const paletteVersion = paletteRevision;
+    const current = revision;
+    inFlight = current;
     try {
-      if (!sameDestination(target, getActive())) await recall(target);
+      const applied =
+        target && !sameDestination(target, getActive())
+          ? await recall(target, value)
+          : value === undefined || (await applyPalette?.(value));
+      if (applied !== false) {
+        if (pending === target) pending = null;
+        if (paletteRevision === paletteVersion) palette = undefined;
+        onChange();
+      }
     } finally {
       inFlight = null;
-      if (pending === target) clear();
-      else if (ready && pending === ready) void confirm();
+      if (ready === revision) void confirm();
     }
   }
 
   function restart() {
     cancelTimer();
-    if (!pending || pending === inFlight || getMode() !== "automatic") return;
+    if (!pending || palette !== undefined || revision === inFlight || getMode() !== "automatic")
+      return;
     timer = setTimeout(() => void confirm(), getDelay() * 1000);
   }
 
@@ -84,13 +109,36 @@ export function createSceneConfirmation({ getActive, getDelay, getMode, recall, 
 
   function select(target) {
     if (sameDestination(target, getActive())) {
-      clear();
+      if (!pending) return;
+      pending = null;
+      revision++;
+      cancelTimer();
+      onChange();
     } else if (!sameDestination(target, pending)) {
       pending = target;
+      revision++;
       restart();
       onChange();
     }
   }
 
-  return { select, confirm, clear, reschedule, cancelTimer, getPending: () => pending };
+  function setPalette(value) {
+    if (value === palette) return;
+    palette = value;
+    paletteRevision++;
+    revision++;
+    cancelTimer();
+    onChange();
+  }
+
+  return {
+    select,
+    confirm,
+    clear,
+    reschedule,
+    cancelTimer,
+    setPalette,
+    getPalette: () => palette,
+    getPending: () => pending,
+  };
 }

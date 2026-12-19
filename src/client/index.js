@@ -19,8 +19,9 @@ import { setupNavigationSettings } from "./core/navigationWindow.js";
 import { notify, notifyError } from "./core/notify.js";
 import { createPerformanceContexts } from "./core/performanceContexts.js";
 import { createPerformancePanel } from "./core/performancePanel.js";
-import { runWithRecovery } from "./core/primaryRunner.js";
+import { isPaletteTransition, runWithRecovery } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
+import { createColorControls } from "./core/colorControls.js";
 import { createSettingsWindow } from "./core/settingsWindow.js";
 import { applySketchParameters, executeSketch } from "./core/sketchRunner.js";
 import { nextUiAction } from "./core/uiCycle.js";
@@ -53,9 +54,11 @@ const events = createEventBus();
 const runPrefix = Math.random().toString(36).slice(2);
 let parameterRunCount = 0;
 let dualEnabled = false;
+let colorControls;
 const performanceContexts = createPerformanceContexts({
   storage,
   mappings: createSlotParameterStorage(storage),
+  onPalette: (id, value) => colorControls?.midi(id, value),
   onParameters: (outputId, state) => {
     if (outputId === "a") {
       if (window.mainHydra) applySketchParameters(window.mainHydra, state);
@@ -360,6 +363,7 @@ async function runCode(
   hydra,
   slot = window.slotsPanel?.getEditorSlot(),
   includeBreakout = false,
+  initialPalette,
 ) {
   try {
     // Get code from editor - check if it has tab support
@@ -389,6 +393,7 @@ async function runCode(
       !isMain && sameSketch
         ? runningSketch
         : { setup: setupCode, main: mainCode, parameterRun: nextParameterRun() };
+    if (initialPalette !== undefined) sketch.initialPalette = initialPalette;
     if (!isMain) {
       const result = await executeSketch(hydra, sketch);
       if (!result.success) throw new Error(result.message);
@@ -399,6 +404,16 @@ async function runCode(
     // Capture the code and slot before queuing, since a later recall may edit
     // the editor while this sketch is awaiting media or a desktop response.
     const run = lane.runs.then(async () => {
+      lane.colorRun = true;
+      events.emit("sketch:starting", { outputId });
+      try {
+        await runLane();
+      } finally {
+        lane.colorRun = false;
+        colorControls?.refresh();
+      }
+    });
+    async function runLane() {
       const result =
         outputId === "b"
           ? ((await secondarySync?.api.runPrimary(sketch)) ?? {
@@ -415,7 +430,8 @@ async function runCode(
       if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
       lane.definitions = result.parameters ?? [];
       lane.slot = slot;
-      lane.parameters.activate(sketch.parameterRun, slot, lane.definitions);
+      const values = initialPalette === undefined ? undefined : [["Palette", initialPalette]];
+      lane.parameters.activate(sketch.parameterRun, slot, lane.definitions, values, result.catalog);
       if (dualEnabled) performanceContexts.save(lane);
       events.emit("sketch:run", { ...lane.running, outputId });
 
@@ -426,7 +442,7 @@ async function runCode(
           applySketchParameters(breakout, lane.parameters.snapshot(), true);
         else showErrorNotification(breakoutResult.message);
       }
-    });
+    }
     lane.runs = run.catch(() => {});
     await run;
     return true;
@@ -614,8 +630,8 @@ async function importDefaultScenesIfEmpty() {
 }
 
 // Run Hydra code on both main and breakout windows
-function runCodeOnAllInstances(editor, mainHydra, slot) {
-  return runCode(editor, mainHydra, slot, true);
+function runCodeOnAllInstances(editor, mainHydra, slot, palette) {
+  return runCode(editor, mainHydra, slot, true, palette);
 }
 
 // Initialize the application
@@ -630,6 +646,7 @@ async function init() {
     const link = installLinkClient(window);
     const hydra = await initHydra();
     const renderLoop = createRenderLoop((dt) => {
+      if (isPaletteTransition(hydra)) return;
       if (focusedOutput() === "a") {
         hydra.tick(dt);
         return;
@@ -886,6 +903,8 @@ async function init() {
     const slotsPanel = createSlotsPanel(editor, hydra, runCodeOnAllInstances, isMobile, {
       // Don't let slot 0 overwrite a sketch that was loaded from the URL
       keepEditorContent: urlSketch !== null || (dualEnabled && Boolean(initialLane.running)),
+      applyPalette: (id, value) => performanceContexts.get(id).parameters.setPalette(value),
+      onPendingChange: () => colorControls?.refresh(),
       // For the code overlay's scenes and slots indicator
       getOutputId: focusedOutput,
       getOutputCanvas: (id) => outputPanel?.getCanvas(id),
@@ -900,6 +919,15 @@ async function init() {
       },
       onChange: (state) => events.emit("slots:changed", { ...state, outputId: focusedOutput() }),
       onMetadataChange: () => events.emit("slots:metadata"),
+    });
+    colorControls = createColorControls({
+      storage,
+      events,
+      slots: slotsPanel,
+      focus: focusedOutput,
+      getLane: performanceContexts.get,
+      isSketch: (target) =>
+        target instanceof HTMLCanvasElement && Boolean(target.closest("#hydra-canvas")),
     });
     if (dualEnabled && initialLane.navigation) slotsPanel.restoreNavigation(initialLane.navigation);
     if (statsPanel) {
@@ -1083,7 +1111,7 @@ async function init() {
         if (id === focusedOutput() || (id === "b" && !dualEnabled)) return false;
         if (id !== "a" && id !== "b") return false;
         events.emit("performance:before-focus", { outputId: focusedOutput() });
-        slotsPanel.clearPending();
+        slotsPanel.suspendPending();
         checkpoint();
         switching = true;
         if (id === "b") prepareB();
@@ -1177,6 +1205,7 @@ async function init() {
           audio: [statsPanel.audioInput.section],
           midi: statsPanel.midi ? [statsPanel.midi.deviceContainer] : [],
           navigation: [statsPanel.slots.section],
+          color: [colorControls.settings],
           editor: [editorPreferences, statsPanel.codeOverlay.section],
           diagnostics: [about],
         },

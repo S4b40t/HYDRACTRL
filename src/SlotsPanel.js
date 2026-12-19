@@ -308,7 +308,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   const confirmButton = document.createElement("button");
   confirmButton.type = "button";
   confirmButton.className = "confirm-slot-button";
-  confirmButton.textContent = "Confirm scene";
+  confirmButton.textContent = "Confirm";
   confirmButton.hidden = true;
   confirmButton.addEventListener("pointerdown", (event) => event.stopPropagation());
   confirmButton.addEventListener("click", () => void currentSelection().confirm());
@@ -362,8 +362,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   const confirmation = readConfirmationPreferences(navigationStorage);
   const selections = new Map();
 
-  function currentSelection() {
-    const outputId = options.getOutputId?.();
+  function currentSelection(outputId = options.getOutputId?.()) {
     if (!selections.has(outputId)) {
       selections.set(
         outputId,
@@ -372,6 +371,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
           getDelay: () => confirmation.delay,
           getMode: () => confirmation.mode,
           recall: recallPending,
+          applyPalette: (value) => options.applyPalette?.(outputId, value),
           onChange: () => {
             if (outputId === options.getOutputId?.()) updateNavigation();
           },
@@ -467,11 +467,16 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   function updateNavigation() {
     const pending = currentSelection().getPending();
-    pendingIndicator.hidden = !pending;
-    confirmButton.hidden = !pending;
+    const palette = currentSelection().getPalette();
+    pendingIndicator.hidden = !pending && palette === undefined;
+    confirmButton.hidden = pendingIndicator.hidden;
     pendingIndicator.textContent = pending
       ? `Pending Bank ${pending.bank + 1} · Scene ${pending.slot + 1}`
       : "";
+    if (palette !== undefined)
+      pendingIndicator.textContent +=
+        (pending ? " · " : "Pending ") + `Palette ${Math.floor(Math.round(palette) / 4) + 1}`;
+    options.onPendingChange?.();
     for (const [index, dot] of bankDots.entries()) {
       dot.classList.toggle("navigation-active", index === currentBank);
       dot.classList.toggle("navigation-pending", index === pending?.bank);
@@ -482,7 +487,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
         pending?.bank === currentBank && index === pending.slot,
       );
     }
-    navigationView?.(currentBank, activeSlotIndex, pending);
+    navigationView?.(currentBank, activeSlotIndex, pending, palette);
   }
 
   function setPendingSlot(slot) {
@@ -506,17 +511,17 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     setPendingBank((bank + direction + 4) % 4);
   }
 
-  async function recallPending(target) {
+  async function recallPending(target, palette) {
     const { bank, slot } = target;
     try {
       const code = localStorage.getItem(getStorageKey(bank, slot));
       if (!code) {
         notifyError(`Bank ${bank + 1}, scene ${slot + 1} is empty`);
-        return;
+        return false;
       }
-      await recalls.run(
+      return await recalls.run(
         target,
-        () => loadSlot(slot, true, bank),
+        () => loadSlot(slot, true, bank, palette),
         () => {
           if (bank !== currentBank) showBank(bank);
           markActiveSlot(slot);
@@ -527,6 +532,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     } catch (error) {
       console.error("Could not recall scene:", error);
       notifyError("Could not recall the selected scene");
+      return false;
     }
   }
 
@@ -727,11 +733,14 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   // Function to load code from slot
-  async function loadSlot(index, runCodeAfterLoad = true, bank = currentBank) {
+  async function loadSlot(index, runCodeAfterLoad = true, bank = currentBank, palette) {
     const storageKey = getStorageKey(bank, index);
     const savedCode = localStorage.getItem(storageKey);
 
     if (savedCode) {
+      const previousSlot = editorSlot;
+      const previous = editor.state.doc.toString();
+      const outputId = options.getOutputId?.();
       editorSlot = { bank, slot: index };
       // The editor shows the Sketch tab with the slot's code; the setup
       // code stays as it is
@@ -746,7 +755,17 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
       // Run the code if requested
       if (runCodeAfterLoad) {
-        return (await runCode(editor, hydra, editorSlot)) !== false;
+        const success = (await runCode(editor, hydra, editorSlot, palette)) !== false;
+        if (
+          !success &&
+          outputId === options.getOutputId?.() &&
+          editor.state.doc.toString() === savedCode
+        ) {
+          editorSlot = previousSlot;
+          editor.dispatch({ changes: { from: 0, to: savedCode.length, insert: previous } });
+          window.codeOverlay?.update(previous);
+        }
+        return success;
       }
 
       return true;
@@ -1512,7 +1531,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     getEditorSlot: () => editorSlot,
     captureNavigation: () => ({ bank: currentBank, slot: activeSlotIndex, editorSlot }),
     restoreNavigation(position) {
-      currentSelection().clear();
       editorSlot = position?.editorSlot ?? null;
       showBank(position?.bank ?? 0);
       markActiveSlot(position?.slot ?? 0);
@@ -1525,6 +1543,11 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     cyclePendingBank,
     confirmPendingSlot: () => currentSelection().confirm(),
     clearPending: () => currentSelection().clear(),
+    hasPending: () =>
+      Boolean(currentSelection().getPending()) || currentSelection().getPalette() !== undefined,
+    suspendPending: () => currentSelection().cancelTimer(),
+    getPendingPalette: (id) => currentSelection(id).getPalette(),
+    setPendingPalette: (id, value) => currentSelection(id).setPalette(value),
     getConfirmationMode: () => confirmation.mode,
     setConfirmationMode(mode) {
       if (!["automatic", "manual"].includes(mode) || mode === confirmation.mode) return true;

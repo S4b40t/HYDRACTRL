@@ -11,6 +11,7 @@ const CATEGORIES = [
   ["synchronization", "Synchronization"],
   ["midi", "MIDI"],
   ["navigation", "Navigation"],
+  ["color", "Color Control"],
   ["editor", "Editor"],
   ["diagnostics", "Diagnostics"],
 ];
