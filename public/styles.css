@@ -1365,3 +1365,21 @@ html {
   height: auto;
   background-color: #111;
 }
+.setup-tools {
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary, #202024);
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.setup-tools:not([hidden]):not(dialog), dialog.setup-tools[open] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.setup-tools strong { flex: 1; }
+.setup-tools button { font-size: inherit; padding: 3px 6px; cursor: pointer; }
+dialog.setup-tools[open] { max-width: 390px; padding: 18px; flex-direction: column; }
+dialog.setup-tools::backdrop { background: #0009; }

@@ -1,3 +1,5 @@
+import { openSetup } from "./core/setupStore.js";
+import { setupPanel } from "./core/setupPanel.js";
 import { createDocPanel } from "../DocPanel.js";
 import { createMidiManager } from "../MidiManager.js";
 import { createSlotParameterStorage, createSlotsPanel } from "../SlotsPanel.js";
@@ -53,6 +55,7 @@ const storage = createSafeStorage({
 const events = createEventBus();
 const runPrefix = Math.random().toString(36).slice(2);
 let parameterRunCount = 0;
+let setups;
 let dualEnabled = false;
 let colorControls;
 const performanceContexts = createPerformanceContexts({
@@ -123,11 +126,8 @@ function initEditor() {
   editorContainer.style.resize = "both";
   editorContainer.style.overflow = "auto";
 
-  // Initialize tab state with persistent setup code
-  const savedSetupCode =
-    localStorage.getItem("hydractrl-setup-code") ||
-    "// Setup code runs once before main code\n// Use this for audio settings, global variables, etc.\n// This only persists in your browser and will not be exported to JSON.\n\n";
-
+  setups = openSetup(localStorage);
+  let refreshSetup;
   // Create the hydra editor with CodeMirror
   const editor = createCodeMirrorEditor(editorContent, DEFAULT_CODE);
 
@@ -135,11 +135,9 @@ function initEditor() {
   const tabButtons = document.querySelectorAll(".editor-tab");
   const tabs = createEditorTabs(editor, {
     main: DEFAULT_CODE,
-    setup: savedSetupCode,
-    saveSetup: (code) => {
-      if (focusedOutput() === "a") storage.set("hydractrl-setup-code", code);
-    },
+    setup: setups.read(focusedOutput()),
     onShow: (tab) => {
+      refreshSetup?.();
       tabButtons.forEach((button) => {
         button.classList.toggle("active", button.dataset.tab === tab);
       });
@@ -151,15 +149,30 @@ function initEditor() {
       refocusEditor(editor);
     });
   });
+  refreshSetup = setupPanel({
+    store: setups,
+    contexts: performanceContexts,
+    editor,
+    tabs,
+    events,
+    mount: editorContent,
+  });
   editor.getTabCode = tabs.getTabCode;
   editor.getCurrentTab = tabs.current;
   // Both tabs' code, whichever is open: setup always runs with the sketch
-  editor.getAllCode = tabs.getAllCode;
+  editor.getAllCode = () => ({ main: tabs.getMainCode(), setup: setups.read(focusedOutput()) });
   editor.capturePerformance = () => ({
-    editor: tabs.snapshot(),
-    history: editor.capturePerformanceHistory(),
+    editor: { ...tabs.snapshot(), setup: undefined },
+    history: { ...editor.capturePerformanceHistory(), setupSource: setups.read(focusedOutput()) },
   });
-  editor.restorePerformance = (state, history) => tabs.restore({ ...state, history });
+  editor.restorePerformance = (state, history) => {
+    const setup = setups.read(focusedOutput());
+    if (history && history.setupSource !== setup) {
+      history.tabs.delete("setup");
+      if (state.tab === "setup") history.state = null;
+    }
+    tabs.restore({ ...state, setup, history });
+  };
 
   // Make the editor draggable by the handle with position persistence
   makeDraggable(editorContainer, document.getElementById("editor-handle"), "editor-panel");
@@ -364,6 +377,7 @@ async function runCode(
   slot = window.slotsPanel?.getEditorSlot(),
   includeBreakout = false,
   initialPalette,
+  startupSetup,
 ) {
   try {
     // Get code from editor - check if it has tab support
@@ -373,7 +387,7 @@ async function runCode(
     if (editor._editor && editor._editor.getAllCode) {
       // Editor has tab support, get both setup and main code
       const allCode = editor._editor.getAllCode();
-      setupCode = allCode.setup.trim();
+      setupCode = startupSetup ?? allCode.setup;
       mainCode = allCode.main.trim();
     } else {
       // Fallback for direct editor access
@@ -426,6 +440,13 @@ async function runCode(
       if (!result.success) throw new Error(result.message);
 
       lane.running = { ...sketch };
+      if (outputId === "a") {
+        try {
+          setups.ranA(sketch.setup);
+        } catch (error) {
+          notifyError(error.message);
+        }
+      }
       if (result.runId) lane.running.runId = result.runId;
       if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
       lane.definitions = result.parameters ?? [];
@@ -866,13 +887,13 @@ async function init() {
     if (dualEnabled && initialLane.running && urlSketch === null) {
       const result = await runWithRecovery(hydra, initialLane.running, null);
       if (result.success) applySketchParameters(hydra, initialLane.parameters.snapshot(), true);
-      else await runCodeOnAllInstances(editor, hydra);
+      else await runCode(editor, hydra, undefined, true, undefined, setups.lastA);
       if (initialLane.editor) editor._editor.restorePerformance(initialLane.editor);
       window.nanoX = initialLane.xy.nanoX;
       window.nanoY = initialLane.xy.nanoY;
     } else {
-      // Run initial code
-      await runCodeOnAllInstances(editor, hydra);
+      // Never run a pending import on startup.
+      await runCode(editor, hydra, undefined, true, undefined, setups.lastA);
     }
 
     // Focus the editor initially
@@ -1032,7 +1053,7 @@ async function init() {
       },
       // The last sketch that ran on the main instance, { setup, main }, or null
       getFocusedOutput: focusedOutput,
-      getOutputEditor: (id) => performanceContexts.get(id).editor,
+      getOutputEditor: (id) => ({ ...performanceContexts.get(id).editor, setup: setups.read(id) }),
       getRunningSketch: (id = "a") => performanceContexts.get(id).running,
       getSketchParameters: (id = "a") => performanceContexts.get(id).parameters.snapshot(),
       getOutputXY: (id) =>
@@ -1102,7 +1123,7 @@ async function init() {
 
       function prepareB() {
         const lane = performanceContexts.get("b");
-        lane.editor ??= { main: DEFAULT_CODE, setup: editor._editor.getAllCode().setup };
+        lane.editor ??= { main: DEFAULT_CODE };
         lane.running ??= { main: DEFAULT_CODE, setup: "" };
         return lane;
       }

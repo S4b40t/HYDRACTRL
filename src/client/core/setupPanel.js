@@ -1,0 +1,130 @@
+import { comparison, exportSetup, label, readSetup } from "./setupFiles.js";
+import { notifyError, notify } from "./notify.js";
+
+export function setupPanel({ store, contexts, editor, tabs, events, mount }) {
+  const focus = contexts.focused;
+  const panel = document.createElement("div");
+  panel.className = "setup-tools";
+  panel.innerHTML =
+    '<strong></strong><button class="mode"></button><button>Import Setup</button><button>Export Setup</button>';
+  mount.before(panel);
+  const [mode, load, save] = panel.querySelectorAll("button");
+  const badge = document.querySelector('[data-tab="setup"].editor-tab');
+  const target = () =>
+    store.shared ? "Shared · A + B" : "Independent · Output " + focus().toUpperCase();
+  const normalize = (s) => s.replace(/\r\n?/g, "\n");
+  function refresh() {
+    panel.hidden = tabs.current() !== "setup";
+    panel.firstChild.textContent = label(store.read(focus()));
+    mode.textContent = target();
+    mode.title = store.shared ? "Switch to Independent" : "Switch to Shared";
+    const pending = ["a", "b"].filter((id) => {
+      const running = contexts.get(id).running;
+      return running && running.setup !== store.read(id);
+    });
+    badge.textContent = pending.length
+      ? "Setup · rerun " + pending.join("+").toUpperCase()
+      : "Setup";
+  }
+  function sync() {
+    if (tabs.current() !== "setup") return;
+    const code = editor.getCode();
+    if (normalize(store.read(focus())) === code) return;
+    try {
+      store.write(focus(), code);
+      refresh();
+    } catch (error) {
+      notifyError("Setup not saved: " + error.message);
+    }
+  }
+  editor.onUpdate(sync);
+  events.on("sketch:run", refresh);
+  const replace = () => {
+    if (tabs.current() === "setup") editor.setCode(store.read(focus()));
+    refresh();
+  };
+  mode.onclick = () => {
+    try {
+      if (store.shared) store.split();
+      else {
+        const a = store.read("a"),
+          b = store.read("b");
+        if (a === b) store.merge();
+        else {
+          const dialog = document.createElement("dialog");
+          dialog.className = "setup-tools";
+          const title = document.createElement("strong");
+          title.textContent = "Choose Shared Setup. Both originals will be backed up.";
+          dialog.append(title);
+          for (const id of ["a", "b", null]) {
+            const button = document.createElement("button");
+            button.textContent = id
+              ? "Use " + id.toUpperCase() + " · " + label(store.read(id))
+              : "Cancel";
+            button.onclick = () => {
+              dialog.close();
+              if (!id) return;
+              try {
+                if (store.read("a") !== a || store.read("b") !== b)
+                  throw Error("Setup changed. Try again.");
+                store.merge(id);
+                replace();
+              } catch (error) {
+                notifyError(error.message);
+              }
+            };
+            dialog.append(button);
+          }
+          document.body.append(dialog);
+          dialog.onclose = () => dialog.remove();
+          dialog.showModal();
+          dialog.lastChild.focus();
+          return;
+        }
+      }
+      replace();
+    } catch (error) {
+      notifyError(error.message);
+    }
+  };
+  load.onclick = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".js";
+    const initial = target();
+    input.onchange = async () => {
+      if (!input.files.length) return;
+      try {
+        const source = await readSetup(input.files[0]);
+        if (initial !== target()) throw Error("Output changed. Try again.");
+        const old = store.read(focus());
+        const message = [
+          "Import Setup — " + target(),
+          "Current: " + label(old),
+          "Incoming: " + label(source),
+          comparison(old, source),
+          "Use only trusted JavaScript. Run each Scene to apply.",
+        ].join("\n");
+        if (!confirm(message)) return;
+        store.write(focus(), source);
+        replace();
+      } catch (error) {
+        notifyError("Setup import: " + error.message);
+      }
+    };
+    input.click();
+  };
+  save.onclick = async () => {
+    try {
+      await exportSetup(store.read(focus()));
+    } catch (error) {
+      if (error.name !== "AbortError") notifyError(error.message);
+    }
+  };
+  refresh();
+  if (store.divergent)
+    notify("Different Setups preserved. In Setup, click Independent to choose a Shared source.", {
+      duration: 9000,
+    });
+  return refresh;
+}
