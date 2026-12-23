@@ -107,11 +107,11 @@ try {
   assert.equal(second.state.settings.output.height, 900);
   const saved = await second.page.evaluate(
     (keys) => keys.map((key) => localStorage.getItem(key)),
-    [bankKey, bankKey + "-midi", "hydractrl-setup-code", midiPreference, midiProfile],
+    [bankKey, bankKey + "-midi", "hydractrl-setup-v1", midiPreference, midiProfile],
   );
   assert.equal(saved[0], code);
   assert.deepEqual(JSON.parse(saved[1]), bank.banks[0].slots[0].midi);
-  assert.equal(saved[2], setup);
+  assert.equal(JSON.parse(saved[2]).shared, setup);
   assert.deepEqual(JSON.parse(saved[3]), { id: "portable-smoke" });
   assert.deepEqual(JSON.parse(saved[4]), { slot: { type: "cc", channel: 0, number: 48 } });
   await second.page.evaluate(() => window.slotsPanel.switchBank(1, 3));

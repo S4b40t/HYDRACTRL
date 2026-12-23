@@ -1,7 +1,7 @@
 import { comparison, exportSetup, label, readSetup } from "./setupFiles.js";
 import { notifyError, notify } from "./notify.js";
 
-export function setupPanel({ store, contexts, editor, tabs, events, mount }) {
+export function setupPanel({ store, dual, contexts, editor, tabs, events, mount }) {
   const focus = contexts.focused;
   const panel = document.createElement("div");
   panel.className = "setup-tools";
@@ -18,7 +18,7 @@ export function setupPanel({ store, contexts, editor, tabs, events, mount }) {
     panel.firstChild.textContent = label(store.read(focus()));
     mode.textContent = target();
     mode.title = store.shared ? "Switch to Independent" : "Switch to Shared";
-    const pending = ["a", "b"].filter((id) => {
+    const pending = (dual() ? ["a", "b"] : ["a"]).filter((id) => {
       const running = contexts.get(id).running;
       return running && running.setup !== store.read(id);
     });
@@ -38,7 +38,8 @@ export function setupPanel({ store, contexts, editor, tabs, events, mount }) {
     }
   }
   editor.onUpdate(sync);
-  events.on("sketch:run", refresh);
+  for (const event of ["sketch:run", "performance:connect", "performance:disconnect"])
+    events.on(event, refresh);
   const replace = () => {
     if (tabs.current() === "setup") editor.setCode(store.read(focus()));
     refresh();

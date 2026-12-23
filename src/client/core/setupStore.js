@@ -9,7 +9,7 @@ function authored(code) {
     : "";
 }
 
-export function openSetup(storage) {
+export function openSetup(storage, onError = () => {}) {
   let state;
   function commit(next) {
     const json = JSON.stringify(next);
@@ -28,14 +28,26 @@ export function openSetup(storage) {
     )
       throw Error("Invalid Setup data");
   } else {
-    const lane = (id) => JSON.parse(storage.getItem("hydractrl-performance-" + id) || "{}");
+    const lane = (id) => {
+      try {
+        return JSON.parse(storage.getItem("hydractrl-performance-" + id)) ?? {};
+      } catch (error) {
+        onError(error);
+        return {};
+      }
+    };
     const A = lane("a"),
       B = lane("b");
     const legacy = authored(storage.getItem("hydractrl-setup-code"));
     const a = authored(A.editor?.setup) || legacy || (A.editor ? "" : authored(A.running?.setup));
     const b = authored(B.editor?.setup) || (B.editor ? "" : authored(B.running?.setup));
     const sources = a && b && a !== b ? { a, b, divergent: true } : { shared: a || b };
-    commit({ ...sources, lastA: A.running?.setup ?? legacy });
+    state = { ...sources, lastA: A.running?.setup ?? legacy };
+    try {
+      commit(state);
+    } catch (error) {
+      onError(error);
+    }
   }
   const read = (id) => state.shared ?? state[id];
   return {

@@ -126,12 +126,14 @@ function initEditor() {
   editorContainer.style.resize = "both";
   editorContainer.style.overflow = "auto";
 
-  setups = openSetup(localStorage);
+  setups = openSetup(localStorage, (error) =>
+    notifyError("Setup migration pending: " + error.message),
+  );
   let refreshSetup;
   // Create the hydra editor with CodeMirror
   const editor = createCodeMirrorEditor(editorContent, DEFAULT_CODE);
 
-  // The Sketch and Setup tabs. The setup code is saved when its tab is left.
+  // The Sketch and Setup tabs. Setup edits persist on document changes.
   const tabButtons = document.querySelectorAll(".editor-tab");
   const tabs = createEditorTabs(editor, {
     main: DEFAULT_CODE,
@@ -151,13 +153,15 @@ function initEditor() {
   });
   refreshSetup = setupPanel({
     store: setups,
+    dual: () => dualEnabled,
     contexts: performanceContexts,
     editor,
     tabs,
     events,
     mount: editorContent,
   });
-  editor.getTabCode = tabs.getTabCode;
+  editor.getTabCode = (tab) =>
+    tab === "setup" ? setups.read(focusedOutput()) : tabs.getTabCode(tab);
   editor.getCurrentTab = tabs.current;
   // Both tabs' code, whichever is open: setup always runs with the sketch
   editor.getAllCode = () => ({ main: tabs.getMainCode(), setup: setups.read(focusedOutput()) });
@@ -243,7 +247,7 @@ function initEditor() {
     focus: () => editor.focus(),
     addExtension: editor.addExtension,
     getCurrentTab: tabs.current,
-    getTabCode: tabs.getTabCode,
+    getTabCode: editor.getTabCode,
     // The code lights up to show it ran; the code overlay flashes with it
     flash: (outputId = focusedOutput()) => {
       if (outputId === focusedOutput()) editor.flash();
@@ -1202,6 +1206,7 @@ async function init() {
           secondarySync.dispose();
           secondarySync = null;
           dualEnabled = false;
+          events.emit("performance:disconnect", { outputId: "b" });
         }
         outputPanel.render(state);
       }
