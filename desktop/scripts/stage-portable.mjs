@@ -32,6 +32,7 @@ assert.ok(!existsSync(join(directory, "portable-data")), "Package must not conta
 for (const [from, to] of [
   ["desktop/scripts/HydractrlPortable.cmd", "HydractrlPortable.cmd"],
   ["desktop/scripts/PORTABLE-README.md", "START HERE.md"],
+  ["docs/SETUP_MANAGEMENT.md", "SETUP_MANAGEMENT.md"],
   ["docs/MIDI.md", "MIDI.md"],
   ["docs/CHROMATIC_CONTROL.md", "CHROMATIC_CONTROL.md"],
   ["scripts/migrate-biotech-color-control.mjs", "migrate-biotech-color-control.mjs"],

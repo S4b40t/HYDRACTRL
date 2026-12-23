@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.unified.5] - 2026-12-23
+
+- Manage Shared and Independent Setup sources, import and export JavaScript, and see version and pending rerun status.
+
 ## [1.2.2-portable.unified.4] - 2026-12-19
 
 - Add trackpad custom palettes and a MIDI preview of the active Biotech Codex.

@@ -1,5 +1,7 @@
 # HYDRACTRL Portable for Windows x64
 
+**Upgrading?** Read [Setup Management](SETUP_MANAGEMENT.md) before launching. Back up and copy portable-data into a separate extraction first. The included Biotech v1.20.2 already supports Chromatic Control.
+
 1. Extract the entire archive to a writable folder. Keep the runtime files together.
 2. Close any previous HYDRACTRL Portable using port 43129.
 3. Open **HydractrlPortable.cmd** or **HYDRACTRL.exe**. Both use the same profile.
@@ -17,7 +19,7 @@ The [MIDI easing diagnostic](midi-easing/README.md) contains a six-lane Setup an
 
 ## Chromatic Control
 
-Open **Settings → Color Control** for the trackpad picker and MIDI Palette preview. Existing
+Open **Settings → Color Control** for the trackpad picker and MIDI Palette preview. Pre-1.20.1 unadapted
 Biotech Setup files require the palette adapter before the new controls appear on a sketch.
 See [Chromatic Control](CHROMATIC_CONTROL.md) for migration, confirmation, and the notebook
 rehearsal results. The supplied `migrate-biotech-color-control.mjs` writes a new Setup file.
