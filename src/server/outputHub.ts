@@ -85,6 +85,7 @@ export interface RunMessage {
 }
 
 export interface ResultMessage {
+  telemetry?: unknown;
   type: "result";
   id: string;
   success: boolean;
@@ -380,6 +381,13 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       if (typeof message.message === "string") {
         result.message = message.message.slice(0, MAX_ERROR_LENGTH);
       }
+      if (
+        result.success &&
+        message.telemetry &&
+        typeof message.telemetry === "object" &&
+        JSON.stringify(message.telemetry).length < 65536
+      )
+        result.telemetry = message.telemetry;
       if (result.success && Array.isArray(message.parameters)) {
         result.parameters = message.parameters.slice(0, MAX_PARAMETERS).flatMap((entry) => {
           const definition = normalizeParameter(entry);

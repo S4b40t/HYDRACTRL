@@ -20,6 +20,7 @@ import { library, previewRequest, snapshot } from "./core/library.js";
 import { installLinkClient } from "./core/linkClient.js";
 import "./core/specimen.js";
 import { metadataPanel } from "./core/metadataPanel.js";
+import { modulationPanel } from "./core/modulationPanel.js";
 import { setupNavigationSettings } from "./core/navigationWindow.js";
 import { notify, notifyError } from "./core/notify.js";
 import { createPerformanceContexts } from "./core/performanceContexts.js";
@@ -926,6 +927,29 @@ async function init() {
         slots: slotsPanel,
         events,
         contexts: performanceContexts,
+      });
+    async function sendControl(lane, control) {
+      const request = {
+        setup: "",
+        main: "",
+        parameterRun: lane.running?.parameterRun,
+        metadata: { outputId: lane.id, control },
+        preview: true,
+      };
+      const result = await (lane.id === "b"
+        ? secondarySync?.api.runPrimary(request)
+        : mainSketchRunner
+          ? mainSketchRunner(request)
+          : executeSketch(hydra, request));
+      if (!result?.success) throw Error(result?.message || "Output unavailable");
+      return result.telemetry;
+    }
+    if (!isMobile)
+      modulationPanel({
+        store: collection(),
+        contexts: performanceContexts,
+        events,
+        send: sendControl,
       });
     colorControls = createColorControls({
       storage,

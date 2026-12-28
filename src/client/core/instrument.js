@@ -1,3 +1,4 @@
+import { rack } from "./modulationRack.js";
 const hosts = new WeakMap();
 function immutable(value) {
   if (value && typeof value === "object") {
@@ -10,6 +11,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
   metadata ??= {};
   let hooks = {},
     current = immutable(structuredClone(metadata));
+  const processors = rack(clock, h.synth?.a, current);
   const descriptors = new Map();
   const runtime = Object.freeze({ ...scope.runtime, outputId: current.outputId ?? "a", runId });
   const read = (fn) => runtime.guard((...args) => structuredClone(hooks[fn]?.(...args)));
@@ -27,7 +29,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
         if (!d.id || descriptors.has(d.id)) throw Error("Duplicate or missing parameter ID");
         const get = register(d.name, d);
         descriptors.set(d.id, immutable(structuredClone(d)));
-        return get;
+        return processors.define(d, get);
       },
       describe: () => [...descriptors.values()],
       compatible: (a, b) =>
@@ -58,6 +60,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
   });
   hosts.set(h, {
     api,
+    control: processors.control,
     preview(next) {
       if (
         !runtime.isActive() ||
@@ -71,6 +74,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
       const candidate = immutable(structuredClone(next));
       hooks.validate?.(candidate);
       if (hooks.preview(candidate) !== true) throw Error("Change requires explicit reload");
+      processors.load(candidate);
       current = candidate;
     },
   });
@@ -87,6 +91,10 @@ export function previewInstrument(h, runId, metadata) {
   try {
     const host = hosts.get(h);
     if (!runId || host?.api.runtime.runId !== runId) throw Error("Stale run");
+    if (metadata?.control) {
+      if (host.api.runtime.outputId !== metadata.outputId) throw Error("Wrong output");
+      return { success: true, telemetry: host.control(metadata.control) };
+    }
     host.preview(metadata);
     return { success: true };
   } catch (error) {
