@@ -60,6 +60,11 @@ export function normalizeParameter(definition) {
   )
     return null;
   const extra = {};
+  for (const key of ["unit", "kind"])
+    if (typeof definition[key] === "string") extra[key] = definition[key].slice(0, 64);
+  if (typeof definition.eligible === "boolean") extra.eligible = definition.eligible;
+  if (Number.isInteger(definition.precision))
+    extra.precision = Math.max(0, Math.min(12, definition.precision));
   const binding = normalizeControl(definition.defaultMapping, true);
   if (binding) extra.defaultMapping = binding;
   if (typeof definition.id === "string" && definition.id.length <= MAX_PARAMETER_NAME)

@@ -13,6 +13,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters, onP
         editor: saved.editor ?? null,
         navigation: saved.navigation ?? null,
         xy: saved.xy ?? { nanoX: 0.5, nanoY: 0.5 },
+        presetId: saved.presetId ?? "initial",
         running: saved.running ?? null,
         definitions: saved.definitions ?? [],
         slot: saved.slot,
@@ -30,6 +31,7 @@ export function createPerformanceContexts({ storage, mappings, onParameters, onP
           lane.definitions,
           saved.values,
           saved.catalog,
+          saved.customHues,
         );
       }
       contexts.set(id, lane);
@@ -46,6 +48,8 @@ export function createPerformanceContexts({ storage, mappings, onParameters, onP
       running,
       definitions,
       slot,
+      customHues: lane.parameters.snapshot()?.customHues,
+      presetId: lane.presetId,
       values: lane.parameters.snapshot()?.values,
       catalog: lane.parameters.getCatalog(),
     });

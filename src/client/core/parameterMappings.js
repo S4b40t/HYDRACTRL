@@ -100,9 +100,9 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
       ),
     );
   }
-  function activate(run, slot, definitions, savedValues, nextCatalog = null) {
+  function activate(run, slot, definitions, savedValues, nextCatalog = null, hues = null) {
     catalog = nextCatalog;
-    customHues = null;
+    customHues = catalog ? hues : null;
     const parameters = new Map();
     for (const candidate of definitions ?? []) {
       const definition = normalizeParameter(candidate);
@@ -241,6 +241,17 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
 
   return {
     activate,
+    recall({ values, customHues: hues }) {
+      if (!active) return;
+      for (const [name, value] of values) {
+        if (!active.parameters.has(name)) continue;
+        active.values.set(name, value);
+        pickups.delete(name);
+        picked.delete(name);
+      }
+      customHues = catalog ? hues : null;
+      onChange(snapshot());
+    },
     setPalette,
     setCustom,
     getCatalog: () => catalog,

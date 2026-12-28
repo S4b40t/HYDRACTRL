@@ -1,3 +1,4 @@
+import { resolvePreset } from "./presets.js";
 /**
  * Shared sketch execution, used by the main page (for the main and breakout
  * instances) and by the chrome-less output page, so every render head runs a
@@ -226,6 +227,13 @@ async function executeOne(
     }
     if (result?.success) {
       const parameters = registry.definitions();
+      if (metadata?.preset) {
+        const resolved = resolvePreset(parameters, metadata.preset, metadata.carry, initialPalette);
+        registry.apply(resolved.values, true);
+        state.hues = normalizeHues(resolved.customHues);
+        if (state.hues && state.catalog)
+          state.colors = customColors(state.hues, state.catalog.kind);
+      }
       const successfulRun = { success: true };
       if (parameters.length) {
         runningParameters.set(hydra, state);
