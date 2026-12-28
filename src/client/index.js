@@ -1,3 +1,6 @@
+import { presetPanel } from "./core/presetPanel.js";
+import { capture, resolvePreset } from "./core/presets.js";
+let presets;
 import { createDocPanel } from "../DocPanel.js";
 import { createMidiManager } from "../MidiManager.js";
 import { createSlotParameterStorage, createSlotsPanel } from "../SlotsPanel.js";
@@ -389,6 +392,7 @@ async function runCode(
   includeBreakout = false,
   initialPalette = undefined,
   startupSetup = undefined,
+  preset = undefined,
 ) {
   try {
     // Get code from editor - check if it has tab support
@@ -423,6 +427,11 @@ async function runCode(
             parameterRun: nextParameterRun(),
             metadata: snapshot(collection().data, slot, outputId),
           };
+    if (isMain && preset) {
+      sketch.metadata.preset = preset;
+      if (presets?.preserve())
+        sketch.metadata.carry = capture(lane.definitions, lane.parameters.snapshot());
+    }
     if (initialPalette !== undefined) sketch.initialPalette = initialPalette;
     if (!isMain) {
       const result = await executeSketch(hydra, sketch);
@@ -467,8 +476,21 @@ async function runCode(
       if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
       lane.definitions = result.parameters ?? [];
       lane.slot = slot;
-      const values = initialPalette === undefined ? undefined : [["Palette", initialPalette]];
-      lane.parameters.activate(sketch.parameterRun, slot, lane.definitions, values, result.catalog);
+      lane.presetId = preset?.id ?? "initial";
+      const resolved =
+        preset && resolvePreset(lane.definitions, preset, sketch.metadata.carry, initialPalette);
+      if (resolved?.warnings.length) notifyError(resolved.warnings.join(", "));
+      const values =
+        resolved?.values ??
+        (initialPalette === undefined ? undefined : [["Palette", initialPalette]]);
+      lane.parameters.activate(
+        sketch.parameterRun,
+        slot,
+        lane.definitions,
+        values,
+        result.catalog,
+        resolved?.customHues,
+      );
       if (dualEnabled) performanceContexts.save(lane);
       events.emit("sketch:run", { ...lane.running, outputId });
 
@@ -621,8 +643,8 @@ async function importDefaultScenesIfEmpty() {
 }
 
 // Run Hydra code on both main and breakout windows
-function runCodeOnAllInstances(editor, mainHydra, slot, palette) {
-  return runCode(editor, mainHydra, slot, true, palette);
+function runCodeOnAllInstances(editor, mainHydra, slot, palette, preset) {
+  return runCode(editor, mainHydra, slot, true, palette, undefined, preset);
 }
 
 // Initialize the application
@@ -948,6 +970,13 @@ async function init() {
       modulationPanel({
         store: collection(),
         contexts: performanceContexts,
+        events,
+        send: sendControl,
+      });
+    if (!isMobile)
+      presets = presetPanel({
+        contexts: performanceContexts,
+        store: collection(),
         events,
         send: sendControl,
       });
