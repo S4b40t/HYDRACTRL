@@ -12,6 +12,7 @@
 import { customColors, normalizeCatalog, normalizeHues } from "./chromaticControl.js";
 import { createSketchParameters } from "./sketchParameters.js";
 
+import { beginRun, resetOutputs, serialize } from "./lifecycle.js";
 const runningParameters = new WeakMap();
 
 export function applySketchParameters(hydra, state, immediate = false) {
@@ -80,6 +81,8 @@ function buildSketchFunction(code) {
     "midiParam",
     "hydractrlPalette",
     "a",
+    "hydractrl",
+    "{setTimeout,setInterval,requestAnimationFrame,setFunction}",
     `
       // Set global h variable to hydra for convenience
       globalThis.h = hydra;
@@ -127,7 +130,10 @@ export function checkSketchSyntax({ setup = "", main = "" } = {}) {
  * @param {{setup?: string, main?: string}} sketch
  * @returns {Promise<{success: true} | {success: false, message: string, error?: unknown}>}
  */
-export async function executeSketch(
+export function executeSketch(h, sketch) {
+  return serialize(h, () => executeOne(h, sketch));
+}
+async function executeOne(
   hydra,
   { setup = "", main = "", parameterRun, bandRanges, initialPalette } = {},
 ) {
@@ -147,6 +153,10 @@ export async function executeSketch(
     if (Number.isFinite(initialPalette)) registry.apply([["Palette", initialPalette]], true);
     return () => state.colors;
   }
+  const syntax = checkSketchSyntax({ setup, main });
+  if (syntax) return { success: false, message: syntax };
+  const scope = beginRun(hydra);
+  let accepted = false;
   const previousVideos = sourceVideos(hydra);
   try {
     runningParameters.delete(hydra);
@@ -156,14 +166,21 @@ export async function executeSketch(
     const startingBands = audio?.getBandRanges?.();
 
     // Reset all outputs so leftovers from the previous sketch don't linger
-    hydra.hush();
+    resetOutputs(hydra);
 
     const code = combineSketchCode(setup, main);
 
     // A syntax error in the sketch throws here, at construction time
     const fn = buildSketchFunction(code);
 
-    const result = await fn(hydra, register, registerPalette, audio ?? globalThis.a);
+    const result = await fn(
+      hydra,
+      register,
+      registerPalette,
+      audio ?? globalThis.a,
+      { runtime: scope.runtime },
+      scope,
+    );
     if (result?.success && initialPalette !== undefined && !state.catalog) {
       return {
         success: false,
@@ -179,6 +196,7 @@ export async function executeSketch(
       }
       if (state.catalog) successfulRun.catalog = state.catalog;
       if (startingBands !== undefined) successfulRun.bandRanges = startingBands;
+      accepted = true;
       return successfulRun;
     }
     return {
@@ -194,6 +212,10 @@ export async function executeSketch(
       message: (error && error.message) || "Failed to execute Hydra code",
     };
   } finally {
+    if (!accepted) {
+      scope.runtime.dispose();
+      pauseDroppedVideos(sourceVideos(hydra), {});
+    }
     registry.seal();
     pauseDroppedVideos(previousVideos, hydra);
   }
