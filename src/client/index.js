@@ -17,6 +17,7 @@ import { collection, collectionKey, normalizeCollection } from "./core/collectio
 import { createColorControls } from "./core/colorControls.js";
 import { createEditorTabs } from "./core/editorTabs.js";
 import { installLinkClient } from "./core/linkClient.js";
+import { metadataPanel } from "./core/metadataPanel.js";
 import { setupNavigationSettings } from "./core/navigationWindow.js";
 import { notify, notifyError } from "./core/notify.js";
 import { createPerformanceContexts } from "./core/performanceContexts.js";
@@ -900,6 +901,13 @@ async function init() {
       onChange: (state) => events.emit("slots:changed", { ...state, outputId: focusedOutput() }),
       onMetadataChange: () => events.emit("slots:metadata"),
     });
+    if (!isMobile)
+      metadataPanel({
+        store: collection(),
+        slots: slotsPanel,
+        events,
+        contexts: performanceContexts,
+      });
     colorControls = createColorControls({
       storage,
       events,

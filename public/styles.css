@@ -1383,3 +1383,14 @@ html {
 .setup-tools button { font-size: inherit; padding: 3px 6px; cursor: pointer; }
 dialog.setup-tools[open] { max-width: 390px; padding: 18px; flex-direction: column; }
 dialog.setup-tools::backdrop { background: #0009; }
+
+/* Independent JSON document with its own scroll viewport and history. */
+.metadata-panel:not([hidden]) {display:flex; flex-direction:column; flex:1; min-height:0; gap:6px; padding:8px 12px; font:12px system-ui; color:var(--color-text-primary)}
+.metadata-panel [hidden], .editor-content[hidden], .editor-footer label[hidden], .editor-container:has(.metadata-panel:not([hidden])) .setup-tools {display:none!important}
+.metadata-panel > div, .metadata-panel nav {display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-height:74px;overflow:auto}
+.metadata-panel :is(button,select,input:not([type=checkbox])) {max-width:200px; color:inherit; background:rgba(var(--color-contrast-rgb),.08); border:1px solid rgba(var(--color-contrast-rgb),.16);border-radius:4px;padding:4px 7px}
+.metadata-panel button:hover {background:#336b66;color:white}
+.metadata-panel select option {background:#202329;color:white}
+.metadata-panel article,.metadata-panel pre {flex:1; min-height:0;overflow:auto;margin:0}
+.metadata-panel .cm-editor {height:100%;font:13px monospace}
+.metadata-panel output {overflow:auto;max-height:50px}
