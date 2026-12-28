@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.4] - 2026-12-28
+
+Seven editable motion choices in MOD, named curve placement with backward-compatible storage, an inline Bipolar checkbox and consistent detached scrollbar styling.
+
 ## [1.2.2-portable.biotech.3] - 2026-12-28
 
 MOD can be moved and resized, carries its dimensions across docking and shows the selected target, signal path and live values. Resolved displays the effective value and labeled source together.

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { resolveLayers } from "./configuration.js";
 import { fitFrame } from "./modWindow.js";
+import { normalizeMod } from "./modulation.js";
+import { motionName, motions } from "./motionChoices.js";
 import { resolvedRows } from "./resolvedView.js";
 test("MOD keeps resized dimensions and clamps placement", () => {
   expect(fitFrame({ width: 540, height: 620, left: 800, top: -40 }, 1000, 700)).toEqual({
@@ -27,4 +29,15 @@ test("resolved rows pair nested and overridden values with their source", () => 
     { path: ["c"], value: "[4]", origin: "instrument" },
     { path: ["d"], value: "0", origin: "scene" },
   ]);
+});
+
+test("motion choices retain source, intensity, and stored curve order", () => {
+  for (const [name, , params] of motions) {
+    const next = normalizeMod(
+      { source: "Audio", wave: "Hit", amount: 0.4, order: "Legacy", ...params },
+      {},
+    );
+    expect(motionName(next)).toBe(name);
+    expect(next).toMatchObject({ source: "Audio", wave: "Hit", amount: 0.4, order: "Legacy" });
+  }
 });

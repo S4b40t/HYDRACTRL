@@ -3,6 +3,7 @@ import { snapshot } from "./library.js";
 import { modWindow } from "./modWindow.js";
 import { compatible, detectors, normalizeMod, repeat, waves } from "./modulation.js";
 import { resolveMod } from "./modulationRack.js";
+import { motionControls, motionName } from "./motionChoices.js";
 export function modulationPanel({ store, contexts, events, send }) {
   const open = document.createElement("button");
   open.textContent = "MOD";
@@ -13,6 +14,18 @@ export function modulationPanel({ store, contexts, events, send }) {
   box.className = "mod-panel";
   box.innerHTML = `<style>.mod-controls{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:6px 0}.mod-controls :is(button,select,input){font:12px system-ui;background:#303940;color:#eff;border:1px solid #52636a;border-radius:4px;padding:4px}.mod-controls button:hover,.mod-controls button[aria-pressed=true]{background:#245f5b}.mod-controls label{display:grid;gap:2px;flex:1}.mod-controls input{width:86px}
 .mod-panel{box-sizing:border-box;position:fixed;resize:both;overflow:auto;z-index:1200;background:#191d23;color:#edf3f4;font:12px system-ui;padding:0 14px 14px;border:1px solid #546064;border-radius:10px;box-shadow:0 12px 42px #0007;min-width:min(320px,100vw);min-height:min(240px,100vh);max-width:100vw;max-height:100vh}
+.mod-panel{scrollbar-width:auto;scrollbar-color:auto}
+.mod-panel::-webkit-scrollbar{width:12px;height:12px;background:transparent}
+.mod-panel::-webkit-scrollbar-track{background:#11161c;border-radius:8px;margin:6px 0}
+.mod-panel::-webkit-scrollbar-thumb{background:#52676c;border:2px solid transparent;background-clip:padding-box;border-radius:8px}
+.mod-panel::-webkit-scrollbar-thumb:hover{background-color:#71cebf}
+.mod-panel::-webkit-scrollbar-corner{background:#191d23}
+.mod-panel .fields label.inline-toggle{display:flex;flex-direction:row;align-items:center;gap:7px;align-self:end;min-height:26px;cursor:pointer}
+.mod-panel .inline-toggle input[type=checkbox]{appearance:auto;width:15px;height:15px;margin:0;padding:0;accent-color:#71edce;flex:none}
+.mod-panel .motion-choices{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}
+.mod-panel .motion-choices button{flex:1;padding:6px 8px}
+.mod-panel .motion-choices button[aria-pressed=true]{border-color:#71edce}
+.mod-panel .fields small{grid-column:1/-1;flex-basis:100%;line-height:1.45}
 .mod-panel.floating{inset:0!important;width:100%!important;height:100%!important;resize:none;border:0;border-radius:0}
 .mod-panel header{position:sticky;top:0;background:#191d23;z-index:1;padding:6px 0 10px;border-bottom:1px solid #42515b}
 .mod-panel:not(.floating) header>div{cursor:move;touch-action:none;user-select:none}
@@ -140,7 +153,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   };
   function edit(key, value) {
     try {
-      const next = { ...config, [key]: value };
+      const next = key === "motion" ? { ...config, ...value } : { ...config, [key]: value };
       if (key === "source" && value !== config.source) {
         next.wave = value === "Audio" ? "Energy" : "Sine";
         for (const k of [
@@ -173,8 +186,12 @@ export function modulationPanel({ store, contexts, events, send }) {
       selected.name +
       (selected.unit ? " (" + selected.unit + ")" : "");
     route.textContent =
-      [c.source, c.wave, c.dynamics, selected.name].join(" → ") +
-      (selected.amountControl ? "  ·  " + selected.amountControl : "");
+      [
+        c.source,
+        c.wave,
+        motionName(c) === "Custom" ? c.dynamics : motionName(c),
+        selected.name,
+      ].join(" → ") + (selected.amountControl ? "  ·  " + selected.amountControl : "");
     options.wave = audio ? detectors : waves.filter((w) => compatible(w, c.source, selected.kind));
     const keys = [
       "source",
@@ -189,15 +206,15 @@ export function modulationPanel({ store, contexts, events, send }) {
       ...(audio
         ? ["band", "sensitivity", "threshold", "gap"]
         : ["period", "phase", "alignment", "returnMode", "steps"]),
-      "curve",
-      "smoothing",
       "dynamics",
-      "order",
+      "smoothing",
       ...(c.dynamics === "Follower"
         ? ["attack", "release"]
         : c.dynamics === "Spring"
           ? ["frequency", "frequencyUnit", "damping", "excitation"]
           : []),
+      "curve",
+      "order",
     ];
     fields.replaceChildren();
     const groups = {
@@ -205,7 +222,7 @@ export function modulationPanel({ store, contexts, events, send }) {
       amount: "Intensity & range",
       band: "Audio detector",
       period: "Timing",
-      curve: "Response",
+      curve: "Curve shaping",
       dynamics: "Dynamics",
     };
     for (const k of keys) {
@@ -213,6 +230,7 @@ export function modulationPanel({ store, contexts, events, send }) {
         const h = document.createElement("b");
         h.textContent = groups[k];
         fields.append(h);
+        if (k === "dynamics") fields.append(motionControls(c, edit));
       }
       const label = document.createElement("label"),
         el = document.createElement(options[k] ? "select" : "input");
@@ -225,6 +243,11 @@ export function modulationPanel({ store, contexts, events, send }) {
           : "";
       label.textContent =
         k[0].toUpperCase() + k.slice(1).replace(/[A-Z]/g, (m) => " " + m.toLowerCase()) + unit;
+      if (k === "bipolar") label.className = "inline-toggle";
+      if (k === "dynamics") label.textContent = "Response model";
+      if (k === "order") label.textContent = "Apply curve";
+      if (k === "excitation") label.textContent = "Spring drive";
+      if (k === "frequencyUnit") label.textContent = "Frequency unit";
       label.title =
         k === "phase"
           ? "Normalized cycle 0–1"
@@ -233,7 +256,22 @@ export function modulationPanel({ store, contexts, events, send }) {
             : k === "band"
               ? "FFT band, zero based"
               : k + unit + " · " + selected.name;
-      if (options[k]) for (const v of options[k]) el.add(new Option(v, v));
+      if (options[k])
+        for (const v of options[k])
+          el.add(
+            new Option(
+              k === "order"
+                ? v === "Legacy"
+                  ? "After dynamics"
+                  : "Before dynamics"
+                : k === "excitation"
+                  ? v === "Target"
+                    ? "Follow target"
+                    : "Impulse on onset"
+                  : v,
+              v,
+            ),
+          );
       else {
         el.type = k === "bipolar" ? "checkbox" : "number";
         el.step = ["steps", "band"].includes(k) ? 1 : 0.01;
@@ -244,6 +282,15 @@ export function modulationPanel({ store, contexts, events, send }) {
         edit(k, k === "bipolar" ? el.checked : options[k] ? el.value : el.valueAsNumber);
       label.append(el);
       fields.append(label);
+      if (k === "order") {
+        const note = document.createElement("small");
+        note.textContent =
+          (c.order === "Legacy"
+            ? "Shape the result after the motion settles or bounces."
+            : "Shape the input before smoothing and motion.") +
+          " A curve of 1 is linear. Below 1 lifts soft signals. Above 1 emphasizes peaks.";
+        fields.append(note);
+      }
     }
     if (!audio) fields.append("Repeat " + repeat(c) + (c.source === "Tempo" ? " beats" : " s"));
     bypass.setAttribute("aria-pressed", String(!!selected.bypass));
