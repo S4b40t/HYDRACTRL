@@ -278,7 +278,7 @@ export function createMidiUiPlugin() {
           heading.textContent = family;
           group.append(heading);
           for (const { name, binding, conflict, definition } of members) {
-            const row = mappingRow(name, binding, true, (next) =>
+            const row = mappingRow(name.replace(/\bAR\b/g, "MOD"), binding, true, (next) =>
               manager.assignParameter(name, next),
             );
             if (conflict) {

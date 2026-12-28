@@ -44,7 +44,11 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
   let mappings = new Map();
   const pickups = new Map();
 
+  const warnings = new Map();
+  const defaults = new Set();
   function resolve(saved) {
+    warnings.clear();
+    defaults.clear();
     const result = new Map(saved);
     const used = new Set();
     const defs = [...active.parameters.values()];
@@ -61,7 +65,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
               (other.name === key || other.aliases?.includes(key) || other.id === key),
           )
         ) {
-          console.warn("Ambiguous MIDI binding", key);
+          warnings.set(d.name, "Ambiguous MIDI binding: " + key);
           continue;
         }
         used.add(key);
@@ -70,12 +74,29 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
         break;
       }
     }
+    const occupied = new Set([...result.values()].map(controlKey));
+    for (const d of defs) {
+      if (!d.defaultMapping || result.has(d.name) || warnings.has(d.name)) continue;
+      if (occupied.has(controlKey(d.defaultMapping))) {
+        warnings.set(d.name, "Default CC already assigned");
+        continue;
+      }
+      result.set(d.name, d.defaultMapping);
+      occupied.add(controlKey(d.defaultMapping));
+      defaults.add(d.name);
+    }
     return result;
   }
   function persist(next) {
     return write(
       active.slot,
-      new Map([...next].map(([name, v]) => [active.parameters.get(name)?.id || name, v])),
+      new Map(
+        [...next]
+          .filter(
+            ([name, v]) => !defaults.has(name) || v !== active.parameters.get(name)?.defaultMapping,
+          )
+          .map(([name, v]) => [active.parameters.get(name)?.id || name, v]),
+      ),
     );
   }
   function activate(run, slot, definitions, savedValues, nextCatalog = null) {
@@ -98,7 +119,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
         active.values.set(name, Math.max(definition.min, Math.min(definition.max, value)));
       }
     }
-    mappings = slot ? resolve(read(slot)) : new Map();
+    mappings = resolve(slot ? read(slot) : new Map());
     pickups.clear();
   }
 
@@ -233,12 +254,13 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
       ),
     rows: () =>
       [...(active?.parameters.values() ?? [])].map((definition) => ({
+        ...(warnings.has(definition.name) ? { warning: warnings.get(definition.name) } : {}),
         name: definition.name,
         definition,
         binding: mappings.get(definition.name),
       })),
     reloadMappings: () => {
-      mappings = active?.slot ? resolve(read(active.slot)) : new Map();
+      if (active) mappings = resolve(active.slot ? read(active.slot) : new Map());
     },
     resetPickup: () => pickups.clear(),
     resetValues,

@@ -11,6 +11,7 @@ import {
   strictJSON,
   transfer,
 } from "./client/core/collection.js";
+import { library } from "./client/core/library.js";
 import { notify, notifyError } from "./client/core/notify.js";
 import { normalizeParameterMappings } from "./client/core/parameterMappings.js";
 import {
@@ -22,6 +23,7 @@ import {
   readConfirmationPreferences,
 } from "./client/core/sceneConfirmation.js";
 import { describeSceneBank } from "./client/core/sceneMetadata.js";
+import { checkSketchSyntax } from "./client/core/sketchRunner.js";
 import { trackPointerDrag } from "./utils/Draggable.js";
 import { loadPanelPosition, savePanelPosition } from "./utils/PanelStorage.js";
 
@@ -662,6 +664,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
       // Save to localStorage with bank and slot index
       const storageKey = getStorageKey(targetBank, targetSlot);
+      const error = checkSketchSyntax({ main: codeToSave });
+      if (error) throw Error(error);
       localStorage.setItem(storageKey, codeToSave);
       editorSlot = { bank: targetBank, slot: targetSlot };
 
@@ -704,7 +708,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   // Function to load code from slot
-  async function loadSlot(index, runCodeAfterLoad = true, bank = currentBank, palette) {
+  async function loadSlot(index, runCodeAfterLoad = true, bank = currentBank, palette = undefined) {
     const storageKey = getStorageKey(bank, index);
     const savedCode = localStorage.getItem(storageKey);
 
@@ -746,12 +750,11 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   function captureScreenshot(bankIndex, slotIndex, outputId = options.getOutputId?.()) {
+    const expected = scene(localStorage.data.banks[bankIndex], slotIndex);
     try {
       // We need to preserve a reference to the exact slot we're capturing for
       const targetBankIndex = bankIndex;
       const targetSlotIndex = slotIndex;
-
-      // Check and purge localStorage if needed before adding a new thumbnail
 
       // Delay capture to allow rendering to complete
       setTimeout(() => {
@@ -765,6 +768,11 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
         // Force a new animation frame to make sure rendering is complete
         requestAnimationFrame(() => {
+          if (
+            expected !== scene(localStorage.data.banks[bankIndex], slotIndex) ||
+            outputId !== options.getOutputId?.()
+          )
+            return;
           // Create a tiny temporary canvas for the thumbnail (32x32 pixels)
           const thumbnailSize = 32;
           const tmpCanvas = document.createElement("canvas");
@@ -1083,6 +1091,72 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     }, 1500);
   }
 
+  async function selectScenes(data, bank, dest, start, mode) {
+    const available = Array.from({ length: 16 }, (_, i) => (i + start) % 16).filter(
+      (i) => !scene(localStorage.data.banks[dest], i),
+    );
+    if (!available.length) throw Error("Destination Bank full");
+    const selected = [];
+    while (selected.length < available.length) {
+      const choices = data.banks[bank].slots
+        .filter((item) => !selected.some(([i]) => i === item.slotIndex))
+        .map((item) => ({
+          value: String(item.slotIndex),
+          label: item.metadata.name || "Scene " + (item.slotIndex + 1),
+        }));
+      if (!choices.length) break;
+      if (selected.length) choices.unshift({ value: "done", label: "Finish selection" });
+      const index = await showChoiceDialog({
+        title:
+          "Choose scene for Bank " + (dest + 1) + " · slot " + (available[selected.length] + 1),
+        choices,
+      });
+      if (index === null) return;
+      if (index === "done") break;
+      selected.push([+index, available[selected.length]]);
+    }
+    if (!selected.length) throw Error("No scenes to transfer");
+    return transfer(localStorage.data, data, bank, dest, selected, mode);
+  }
+  const organize = document.createElement("button");
+  organize.textContent = "⇄";
+  organize.title = "Move or duplicate scenes";
+  organize.style.cssText = "border:0;background:transparent;color:inherit;cursor:pointer";
+  iconsContainer.append(organize);
+  organize.onclick = async () => {
+    try {
+      const src = currentBank,
+        original = localStorage.data;
+      const mode = await showChoiceDialog({
+        title: "Organize scenes",
+        choices: [
+          { value: "move", label: "Move" },
+          { value: "duplicate", label: "Duplicate" },
+        ],
+      });
+      if (!mode) return;
+      const dest = await showChoiceDialog({
+        title: "Destination",
+        choices: original.banks.map((b) => ({
+          value: String(b.bankIndex),
+          label: b.metadata.name || "Bank " + (b.bankIndex + 1),
+        })),
+      });
+      if (dest === null) return;
+      const next = await selectScenes(original, src, +dest, 0, mode);
+      if (!next) return;
+      if (original !== localStorage.data) throw Error("Collection changed. Retry selection.");
+      library.validate(next);
+      localStorage.save(next);
+      editorSlot = null;
+      showBank(currentBank);
+      updateBankDots();
+      updateNavigation();
+      options.onMetadataChange?.();
+    } catch (error) {
+      notifyError(error.message);
+    }
+  };
   // Function to import slots from JSON file
   function importSlots() {
     // Create a file input element
@@ -1103,13 +1177,15 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       const reader = new FileReader();
       reader.onload = async (e) => {
         try {
+          const original = localStorage.data;
+          const dest = currentBank;
           const incoming = normalizeCollection(strictJSON(e.target.result));
           const mode = await showChoiceDialog({
             title: "Import Collection",
             choices: [
               { value: "all", label: "Replace Collection", danger: true },
               { value: "replace", label: "Replace current Bank", danger: true },
-              { value: "duplicate", label: "Copy one scene into active empty slot" },
+              { value: "duplicate", label: "Merge selected scenes into empty slots" },
             ],
           });
           if (!mode) return;
@@ -1123,27 +1199,16 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
               })),
             });
             if (source === null) return;
-            const index =
+            next =
               mode === "replace"
-                ? 0
-                : await showChoiceDialog({
-                    title: "Copy which scene?",
-                    choices: incoming.banks[source].slots.map((s) => ({
-                      value: String(s.slotIndex),
-                      label: s.metadata.name || "Scene " + (s.slotIndex + 1),
-                    })),
-                  });
-            if (index === null) return;
-            next = transfer(
-              localStorage.data,
-              incoming,
-              +source,
-              currentBank,
-              [[+index, activeSlotIndex]],
-              mode,
-            );
+                ? transfer(original, incoming, +source, dest, [], "replace")
+                : await selectScenes(incoming, +source, dest, activeSlotIndex, "duplicate");
+            if (!next) return;
           }
+          if (original !== localStorage.data) throw Error("Collection changed. Retry import.");
+          library.validate(next);
           localStorage.save(next);
+          options.onMetadataChange?.();
           editorSlot = null;
           showBank(currentBank);
           updateBankDots();

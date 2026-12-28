@@ -9,9 +9,11 @@
  * caller (toast on the UI, console + relay on an output).
  */
 
+import { validateExecution } from "./adapters.js";
 import { customColors, normalizeCatalog, normalizeHues } from "./chromaticControl.js";
 import { createSketchParameters } from "./sketchParameters.js";
 
+import { createInstrument, previewInstrument } from "./instrument.js";
 import { beginRun, resetOutputs, serialize } from "./lifecycle.js";
 const runningParameters = new WeakMap();
 
@@ -131,11 +133,15 @@ export function checkSketchSyntax({ setup = "", main = "" } = {}) {
  * @returns {Promise<{success: true} | {success: false, message: string, error?: unknown}>}
  */
 export function executeSketch(h, sketch) {
-  return serialize(h, () => executeOne(h, sketch));
+  return serialize(h, () =>
+    sketch?.preview
+      ? previewInstrument(h, sketch.parameterRun, sketch.metadata)
+      : executeOne(h, sketch),
+  );
 }
 async function executeOne(
   hydra,
-  { setup = "", main = "", parameterRun, bandRanges, initialPalette } = {},
+  { setup = "", main = "", parameterRun, bandRanges, initialPalette, metadata } = {},
 ) {
   const registry = createSketchParameters();
   const state = { run: parameterRun, registry, catalog: null, hues: null, colors: null };
@@ -153,11 +159,21 @@ async function executeOne(
     if (Number.isFinite(initialPalette)) registry.apply([["Palette", initialPalette]], true);
     return () => state.colors;
   }
-  const syntax = checkSketchSyntax({ setup, main });
+  const syntax = checkSketchSyntax({ setup, main }) || validateExecution(metadata);
   if (syntax) return { success: false, message: syntax };
   const scope = beginRun(hydra);
   const start = performance.now();
   const clock = {
+    createBeatTrigger() {
+      let high = Math.floor(clock.read().beat);
+      return scope.runtime.guard(() => {
+        const { beat, grid, quantum } = clock.read();
+        const index = Math.floor(beat);
+        if (index <= high) return null;
+        high = index;
+        return { index, downbeat: Math.floor(grid) % quantum === 0 };
+      });
+    },
     read() {
       const now = performance.now();
       const beat = now / 500;
@@ -199,7 +215,7 @@ async function executeOne(
       register,
       registerPalette,
       audio ?? globalThis.a,
-      { runtime: scope.runtime, clock },
+      createInstrument(hydra, scope, clock, register, parameterRun, metadata, registry),
       scope,
     );
     if (result?.success && initialPalette !== undefined && !state.catalog) {

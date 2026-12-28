@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.1] - 2026-12-27
+
+Collection v2 atomic local saves, metadata editing, isolated feedback cleanup, shared tempo hold and version 1 instrument hooks. Includes a disposable Specimen 01 fixture. No production library or packaged deployment.
+
 ## [1.2.2-portable.unified.5] - 2026-12-23
 
 - Manage Shared and Independent Setup sources, import and export JavaScript, and see version and pending rerun status.

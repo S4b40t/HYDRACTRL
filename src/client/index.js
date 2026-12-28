@@ -16,7 +16,9 @@ import { createAudioInputs } from "./core/audioInput.js";
 import { collection, collectionKey, normalizeCollection } from "./core/collection.js";
 import { createColorControls } from "./core/colorControls.js";
 import { createEditorTabs } from "./core/editorTabs.js";
+import { library, previewRequest, snapshot } from "./core/library.js";
 import { installLinkClient } from "./core/linkClient.js";
+import "./core/specimen.js";
 import { metadataPanel } from "./core/metadataPanel.js";
 import { setupNavigationSettings } from "./core/navigationWindow.js";
 import { notify, notifyError } from "./core/notify.js";
@@ -131,7 +133,7 @@ function initEditor() {
   setups = openSetup(localStorage, (error) =>
     notifyError("Setup migration pending: " + error.message),
   );
-  let refreshSetup;
+
   // Create the hydra editor with CodeMirror
   const editor = createCodeMirrorEditor(editorContent, DEFAULT_CODE);
 
@@ -153,7 +155,7 @@ function initEditor() {
       refocusEditor(editor);
     });
   });
-  refreshSetup = setupPanel({
+  const refreshSetup = setupPanel({
     store: setups,
     dual: () => dualEnabled,
     contexts: performanceContexts,
@@ -382,8 +384,8 @@ async function runCode(
   hydra,
   slot = window.slotsPanel?.getEditorSlot(),
   includeBreakout = false,
-  initialPalette,
-  startupSetup,
+  initialPalette = undefined,
+  startupSetup = undefined,
 ) {
   try {
     // Get code from editor - check if it has tab support
@@ -412,7 +414,12 @@ async function runCode(
     const sketch =
       !isMain && sameSketch
         ? runningSketch
-        : { setup: setupCode, main: mainCode, parameterRun: nextParameterRun() };
+        : {
+            setup: setupCode,
+            main: mainCode,
+            parameterRun: nextParameterRun(),
+            metadata: snapshot(collection().data, slot, outputId),
+          };
     if (initialPalette !== undefined) sketch.initialPalette = initialPalette;
     if (!isMain) {
       const result = await executeSketch(hydra, sketch);
@@ -904,6 +911,16 @@ async function init() {
     if (!isMobile)
       metadataPanel({
         store: collection(),
+        library,
+        async preview(data, doc, lane) {
+          const request = previewRequest(data, doc, lane);
+          const result = await (lane.id === "b"
+            ? secondarySync?.api.runPrimary(request)
+            : mainSketchRunner
+              ? mainSketchRunner(request)
+              : executeSketch(hydra, request));
+          if (!result?.success) throw Error(result?.message || "Output unavailable");
+        },
         slots: slotsPanel,
         events,
         contexts: performanceContexts,

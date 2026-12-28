@@ -132,6 +132,7 @@ export function createOutputSyncPlugin(options = {}) {
         const message = { type: "sketch", setup: sketch.setup || "", main: sketch.main };
         // Ran on the desktop app's own output first, which then skips it
         if (sketch.runId) message.runId = sketch.runId;
+        if (sketch.metadata) message.metadata = sketch.metadata;
         if (sketch.parameterRun) message.parameterRun = sketch.parameterRun;
         if (sketch.initialPalette !== undefined) message.initialPalette = sketch.initialPalette;
         if (sketch.bandRanges !== undefined) message.bandRanges = sketch.bandRanges;

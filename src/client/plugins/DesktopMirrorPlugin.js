@@ -280,6 +280,8 @@ export function createDesktopMirrorPlugin(options = {}) {
           );
           pending.set(id, { resolve, timer });
           const message = { type: "run", id, setup: sketch.setup, main: sketch.main };
+          if (sketch.metadata) message.metadata = sketch.metadata;
+          if (sketch.preview) message.preview = true;
           if (sketch.parameterRun) message.parameterRun = sketch.parameterRun;
           if (sketch.initialPalette !== undefined) message.initialPalette = sketch.initialPalette;
           const sent = socket?.send(message) ?? false;
@@ -287,6 +289,7 @@ export function createDesktopMirrorPlugin(options = {}) {
             settle(id, { success: false, message: "Not connected", reason: "no-output" });
           }
         });
+        if (sketch.preview) return result;
         if (result.reason === "no-output") {
           // The output is gone: render here again and run the sketch here
           deactivate("the output went away", { restore: false });
@@ -372,6 +375,7 @@ export function createDesktopMirrorPlugin(options = {}) {
         if (sketch?.outputId === "b") return;
         if (!active) transforms = undefined;
         lastGood = { setup: sketch?.setup || "", main: sketch?.main || "" };
+        if (sketch?.metadata) lastGood.metadata = sketch.metadata;
         if (sketch?.parameterRun) lastGood.parameterRun = sketch.parameterRun;
         if (sketch?.initialPalette !== undefined) lastGood.initialPalette = sketch.initialPalette;
         if (sketch?.bandRanges !== undefined) lastGood.bandRanges = sketch.bandRanges;

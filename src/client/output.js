@@ -27,6 +27,8 @@ import {
   normalizeSlotsState,
   runningSnapshot,
 } from "./core/editorSnapshot.js";
+import "./core/specimen.js";
+import { instrumentFor } from "./core/instrument.js";
 import { installLinkClient } from "./core/linkClient.js";
 import {
   buildOutputSocketUrl,
@@ -232,7 +234,6 @@ async function init() {
       const result = await runner.runSketch(sketch, { runId });
       if (result.skipped) return result;
       if (result.success) {
-
         showRunning(sketch);
         applySketchParameters(hydra, parameterState, true);
       } else {
@@ -247,11 +248,18 @@ async function init() {
       const sketch = {
         setup: message.setup,
         main: message.main,
+        metadata: message.metadata,
         parameterRun: message.parameterRun,
         initialPalette: message.initialPalette,
       };
       let result;
       try {
+        if (message.metadata && message.metadata.outputId !== outputId) throw Error("Wrong output");
+        if (message.preview) {
+          const response = await executeSketch(hydra, message);
+          socket?.send({ type: "result", id: message.id, ...response });
+          return;
+        }
         result = await primaryRunner.run(message.id, sketch);
       } catch (error) {
         result = { success: false, message: error?.message || String(error) };
@@ -319,6 +327,7 @@ async function init() {
       run,
       primary,
       outputId,
+      monitor: () => instrumentFor(hydra)?.modulation.monitor(),
       lastSketch: () => primaryRunner?.getLastGood() ?? null,
       codeOverlay: () => ({ ...overlaySettings, shown: codeOverlay.isShown() }),
       audioInput: () => audioInputs.getState(),

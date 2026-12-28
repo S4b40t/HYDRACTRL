@@ -794,7 +794,7 @@ export function createMidiManager(
     getParameterMappings: () =>
       parameters?.rows().map((row) => ({
         ...row,
-        conflict: row.binding && parameterConflict(row.binding),
+        conflict: row.warning || (row.binding && parameterConflict(row.binding)),
       })) ?? [],
     getParameterSlot: () => parameters?.getSlot(),
     configureParameter: (name, articulation) => parameters?.configure(name, articulation),
