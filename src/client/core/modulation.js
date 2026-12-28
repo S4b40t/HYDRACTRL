@@ -29,6 +29,7 @@ export function intensity(cc, bipolar = false) {
 }
 export function normalizeMod(input, d) {
   const c = {
+    enabled: true,
     source: "Tempo",
     wave: "Sine",
     period: 4,
@@ -58,6 +59,7 @@ export function normalizeMod(input, d) {
     ...input,
   };
   if (
+    typeof c.enabled !== "boolean" ||
     !["Tempo", "Audio", "Free"].includes(c.source) ||
     !compatible(c.wave, c.source, d.kind) ||
     !["Direct", "Follower", "Spring"].includes(c.dynamics)

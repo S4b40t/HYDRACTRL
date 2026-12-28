@@ -1,5 +1,10 @@
 import { intensity, normalizeMod, processor } from "./modulation.js";
+export function modulationEligible(d) {
+  if (d.modulationEligible !== undefined) return d.modulationEligible === true;
+  return Boolean(d.modId || d.modulation);
+}
 export function resolveMod(meta, d) {
+  if (!modulationEligible(d)) return undefined;
   const bank = meta.bank?.biotech;
   const instrument = bank?.instruments?.[meta.instrument];
   const scene = meta.scene?.biotech?.overrides;
@@ -19,7 +24,7 @@ export function rack(clock, audio, metadata) {
   function configure(item, c) {
     const signature = JSON.stringify(c);
     if (signature === item.signature) return;
-    const process = c && processor(item.d, c);
+    const process = c && c.enabled !== false ? processor(item.d, c) : null;
     Object.assign(item, { signature, process, config: c, reading: null });
   }
   function define(d, get) {
@@ -35,13 +40,14 @@ export function rack(clock, audio, metadata) {
         at = time.elapsed;
       }
       const c = item.config;
-      const amount = entries.get(c.modId ?? d.modId)?.get() ?? 1;
+      const dedicated = entries.get(c.modId ?? d.modId);
+      const amount = dedicated?.get() ?? 1;
       const react = entries.get(c.reactId ?? "react")?.get() ?? 1;
       item.reading = item.process(
         manual,
         { ...time, localBeat: beat },
         audio?.fft,
-        c.bipolar ? intensity(Math.round(amount * 127), true) : amount,
+        dedicated && c.bipolar ? intensity(Math.round(amount * 127), true) : amount,
         react,
         item.bypass,
       );
@@ -58,10 +64,12 @@ export function rack(clock, audio, metadata) {
     const item = entries.get(id);
     if (op === "list")
       return [...entries.values()]
-        .filter((e) => e.d.modId || e.d.modulation || e.config)
+        .filter((e) => modulationEligible(e.d))
         .map((e) => ({
           id: e.d.id,
           name: e.d.name,
+          modulationEligible: true,
+          modId: e.d.modId,
           amountControl: entries.get(e.config?.modId ?? e.d.modId)?.d.name,
           unit: e.d.unit,
           kind: e.d.kind,
@@ -69,12 +77,26 @@ export function rack(clock, audio, metadata) {
           config: e.config,
           bypass: e.bypass,
         }));
-    if (!item) throw Error("Unknown modulation target");
-    if (op === "configure") configure(item, config);
-    else if (op === "bypass") item.bypass = !!bypass;
+    if (!item || !modulationEligible(item.d)) throw Error("Unknown modulation target");
+    if (op === "configure") {
+      if (config) normalizeMod(config, item.d);
+      configure(
+        item,
+        config && config.enabled === undefined && (!item.config || item.config.enabled === false)
+          ? { ...config, enabled: false }
+          : config,
+      );
+    } else if (op === "bypass") item.bypass = !!bypass;
     else if (op !== "read") throw Error("Unknown modulation request");
     return {
       ...item.reading,
+      ...(!item.process
+        ? {
+            inactive: true,
+            manual: item.get(),
+            reason: item.config ? "Disabled" : "Not configured",
+          }
+        : {}),
       bypass: item.bypass,
       processors: [...entries.values()].filter((e) => e.process).length,
     };

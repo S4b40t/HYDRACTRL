@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.5] - 2026-12-28
+
+Explicit modulation eligibility independent of hardware. Create, enable or disable configurations in MOD. Specimen Memory uses its own amount while Position and Density retain their dedicated controls. See [MOD descriptors](docs/MODULATION.md).
+
 ## [1.2.2-portable.biotech.4] - 2026-12-28
 
 Seven editable motion choices in MOD, named curve placement with backward-compatible storage, an inline Bipolar checkbox and consistent detached scrollbar styling.

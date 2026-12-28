@@ -48,12 +48,12 @@ export function modulationPanel({ store, contexts, events, send }) {
  <header><div class="mod-controls"><strong></strong><button>Detach</button><button>Close</button><select><option>All</option><option>Active</option><option>Audio</option><option>Tempo</option><option>Free</option></select></div><h2></h2><small></small></header>
  <div class="mod-controls targets"></div><section class="readings"><span>Manual<b>—</b></span><span>Change<b>—</b></span><span>Effective<b>—</b></span></section>
  <p><span style="color:#fbb567">━ Signal</span>　<span style="color:#45edd0">━ Response</span></p><canvas width="376" height="68" style="width:100%;background:#11161c"></canvas><pre style="white-space:pre-wrap"></pre>
- <div class="mod-controls"><button>Bypass</button><button disabled title="Experimental comparison awaits performance approval">Compare</button><button>Reset to Saved</button><button>Restore Inherited</button></div>
+ <div class="mod-controls"><button>Bypass</button><button disabled title="Experimental comparison awaits performance approval">Compare</button><button>Reset to Saved</button><button>Restore Inherited</button><button class="mod-enable"></button></div>
  <div class="mod-controls fields"></div><div class="mod-controls">Save to <select><option>Instrument</option><option>Scene</option><option>Shared Profile</option><option>Preset</option></select><button>Save</button></div><output></output>`;
   document.body.append(box);
   const [header, targets, actions, fields, footer] = box.querySelectorAll("div");
   const [detach, close] = header.querySelectorAll("button"),
-    [bypass, compare, reset, inherit] = actions.querySelectorAll("button");
+    [bypass, compare, reset, inherit, enable] = actions.querySelectorAll("button");
   const filter = header.querySelector("select"),
     scope = footer.querySelector("select"),
     message = box.querySelector("output"),
@@ -108,6 +108,7 @@ export function modulationPanel({ store, contexts, events, send }) {
     try {
       const data = structuredClone(store.data),
         target = layer(data, true);
+      if (!selected || (!remove && !selected.config)) throw Error("Create modulation first");
       if (!target) throw Error("Choose an authored preset first");
       if (remove) {
         if (target.modulation) Reflect.deleteProperty(target.modulation, selected.id);
@@ -178,11 +179,33 @@ export function modulationPanel({ store, contexts, events, send }) {
       report(e);
     }
   }
+  enable.onclick = () => {
+    if (!selected) return;
+    if (!selected.config) {
+      edit("enabled", false);
+      return;
+    }
+    edit("enabled", !config.enabled);
+  };
   function renderFields() {
+    const empty = !selected.config;
+    enable.disabled = false;
+    enable.textContent = empty ? "Create modulation" : config.enabled ? "Disable" : "Enable";
+    enable.setAttribute("aria-pressed", String(!empty && config.enabled));
+    footer.querySelector("button").disabled = empty;
+    bypass.disabled = empty || !config.enabled;
+    bypass.setAttribute("aria-pressed", String(!!selected.bypass));
+    if (empty || !config.enabled) clearReadings();
+    if (empty) {
+      title.textContent = selected.name + " · Off";
+      route.textContent = "Create modulation to edit this parameter. Enable it when ready.";
+      fields.replaceChildren();
+      return;
+    }
     const c = config,
       audio = c.source === "Audio";
     title.textContent =
-      (selected.bypass ? "Bypassed · " : "Editing · ") +
+      (!c.enabled ? "Disabled · " : selected.bypass ? "Bypassed · " : "Editing · ") +
       selected.name +
       (selected.unit ? " (" + selected.unit + ")" : "");
     route.textContent =
@@ -191,13 +214,14 @@ export function modulationPanel({ store, contexts, events, send }) {
         c.wave,
         motionName(c) === "Custom" ? c.dynamics : motionName(c),
         selected.name,
-      ].join(" → ") + (selected.amountControl ? "  ·  " + selected.amountControl : "");
+      ].join(" → ") +
+      (selected.amountControl ? "  ·  " + selected.amountControl : "  ·  Amount only");
     options.wave = audio ? detectors : waves.filter((w) => compatible(w, c.source, selected.kind));
     const keys = [
       "source",
       "wave",
       "amount",
-      "bipolar",
+      ...(selected.amountControl ? ["bipolar"] : []),
       "polarity",
       "direction",
       "policy",
@@ -298,7 +322,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   function select(item) {
     selected = item;
     clearReadings();
-    config = normalizeMod(item.config ?? {}, item);
+    config = normalizeMod(item.config ?? { enabled: false, amount: 0.1 }, item);
     original = structuredClone(config);
     compareMode = false;
     compare.setAttribute("aria-pressed", "false");
@@ -309,13 +333,17 @@ export function modulationPanel({ store, contexts, events, send }) {
     targets.replaceChildren();
     for (const item of items) {
       if (
-        (filter.value === "Active" && (item.bypass || !item.config)) ||
+        (filter.value === "Active" &&
+          (item.bypass || !item.config || item.config.enabled === false)) ||
         (!["All", "Active"].includes(filter.value) && item.config?.source !== filter.value)
       )
         continue;
       const b = document.createElement("button");
       b.textContent =
-        (item.bypass ? "○ " : "● ") + item.name + " · " + (item.config?.source ?? "Off");
+        (item.bypass || !item.config || item.config.enabled === false ? "○ " : "● ") +
+        item.name +
+        " · " +
+        (item.config?.enabled === false ? "Disabled" : (item.config?.source ?? "Off"));
       b.setAttribute("aria-pressed", String(item === selected));
       b.onclick = () => select(item);
       targets.append(b);
@@ -354,18 +382,21 @@ export function modulationPanel({ store, contexts, events, send }) {
       "MOD · " + lane.id.toUpperCase() + " · " + (lane.running?.metadata?.scene?.name ?? "Scene");
     items = [];
     selected = null;
+    enable.disabled = true;
+    footer.querySelector("button").disabled = true;
+    bypass.disabled = true;
     fields.replaceChildren();
     targets.replaceChildren();
     report("");
     try {
       const result = await command("list");
       if (seq !== revision) return;
-      items = result ?? [];
+      items = (result ?? []).sort((a, b) => Number(Boolean(b.config)) - Number(Boolean(a.config)));
       if (!items.length) {
         report("No modulation descriptors in this sketch");
         return;
       }
-      for (const item of items) item.saved = item.config;
+      for (const item of items) item.saved = resolveMod(lane.running.metadata ?? {}, item);
       select(items[0]);
     } catch (e) {
       report(e);
@@ -386,6 +417,13 @@ export function modulationPanel({ store, contexts, events, send }) {
       const data = await command("read");
       if (selected !== item || !data || data.manual === undefined) return;
       const fmt = (x) => x.toFixed(3);
+      readings[0].textContent = fmt(data.manual);
+      readings[1].textContent = data.inactive ? "0.000" : fmt(data.delta);
+      readings[2].textContent = fmt(data.inactive ? data.manual : data.effective);
+      if (data.inactive) {
+        box.querySelector("pre").textContent = data.reason;
+        return;
+      }
       const pickup = contexts.get().parameters.pickup?.(item.name) ?? "";
       box.querySelector("pre").textContent =
         "Manual " +
@@ -404,7 +442,7 @@ export function modulationPanel({ store, contexts, events, send }) {
         fmt(data.requested) +
         " · Audio Δ " +
         fmt(data.audioDelta) +
-        "\n" +
+        "\nClock " +
         data.status +
         " " +
         Math.round(data.bpm) +
