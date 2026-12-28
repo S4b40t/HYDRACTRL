@@ -593,7 +593,7 @@ async function main() {
           "Metadata subview across focus",
           await inMainWindow(`(()=>{const click=t=>Array.from(document.querySelectorAll(".metadata-panel button")).find(b=>b.textContent===t).click();
  click("Resolved");hydractrl.performance.focus("b");hydractrl.performance.focus("a");
- const ok=document.querySelector(".metadata-panel [aria-pressed=true]")?.textContent==="Resolved"&&document.querySelector(".editor-tabs button:last-child").classList.contains("active");click("Source");return ok})()`),
+ const ok=document.querySelector(".resolved-values [data-origin=instrument]")&&document.querySelector(".metadata-panel [aria-pressed=true]")?.textContent==="Resolved"&&document.querySelector(".editor-tabs button:last-child").classList.contains("active");click("Source");return ok})()`),
         );
         const afterA = await inOutput("hydractrlOutput.monitor()"),
           afterB = await readB();

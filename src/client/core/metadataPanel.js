@@ -5,6 +5,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, basicSetup } from "codemirror";
 import { strictJSON } from "./collection.js";
 import { associated, configuration, inspect, roots, searchMetadata } from "./configuration.js";
+import { renderResolved } from "./resolvedView.js";
 export function metadataPanel({ store, slots, events, contexts, library, preview }) {
   const find = (id) => document.getElementById(id);
   const mount = find("editor-content"),
@@ -238,13 +239,13 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
       const { next } = doc.validate();
       const info = library?.resolve?.(next, doc, current());
       if (!info && mode === "resolved") throw Error("Library resolver unavailable");
-      pre.textContent = JSON.stringify(
-        mode === "resolved"
-          ? info
-          : { saved: JSON.parse(doc.base), draft: strictJSON(doc.text), origins: info?.origins },
-        null,
-        2,
-      );
+      if (mode === "resolved") renderResolved(pre, info);
+      else
+        pre.textContent = JSON.stringify(
+          { saved: JSON.parse(doc.base), draft: strictJSON(doc.text), origins: info?.origins },
+          null,
+          2,
+        );
       selectView(b);
     });
   discard.onclick = () => {

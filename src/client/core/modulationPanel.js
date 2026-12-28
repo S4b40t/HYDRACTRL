@@ -1,5 +1,6 @@
 import { scene } from "./collection.js";
 import { snapshot } from "./library.js";
+import { modWindow } from "./modWindow.js";
 import { compatible, detectors, normalizeMod, repeat, waves } from "./modulation.js";
 import { resolveMod } from "./modulationRack.js";
 export function modulationPanel({ store, contexts, events, send }) {
@@ -9,13 +10,33 @@ export function modulationPanel({ store, contexts, events, send }) {
   document.querySelector(".editor-footer-left").append(open);
   const box = document.createElement("section");
   box.hidden = true;
-  box.style.cssText =
-    "position:fixed;right:24px;top:12%;width:min(412px,95vw);max-height:80vh;overflow:auto;z-index:1200;background:#191d23;color:#edf3f4;font:12px system-ui;padding:12px;border:1px solid #546064;border-radius:9px;box-shadow:0 12px 42px #0007";
-  box.innerHTML = `<style>.mod-controls{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:6px 0}.mod-controls :is(button,select,input){font:12px system-ui;background:#303940;color:#eff;border:1px solid #52636a;border-radius:4px;padding:4px}.mod-controls button:hover,.mod-controls button[aria-pressed=true]{background:#245f5b}.mod-controls label{display:grid;gap:2px;flex:1}.mod-controls input{width:86px}</style>
- <div class="mod-controls"><strong></strong><button>Detach</button><button>Close</button><select><option>All</option><option>Active</option><option>Audio</option><option>Tempo</option><option>Free</option></select></div>
- <div class="mod-controls"></div><canvas width="376" height="68" style="width:100%;background:#11161c"></canvas><pre style="white-space:pre-wrap"></pre>
+  box.className = "mod-panel";
+  box.innerHTML = `<style>.mod-controls{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:6px 0}.mod-controls :is(button,select,input){font:12px system-ui;background:#303940;color:#eff;border:1px solid #52636a;border-radius:4px;padding:4px}.mod-controls button:hover,.mod-controls button[aria-pressed=true]{background:#245f5b}.mod-controls label{display:grid;gap:2px;flex:1}.mod-controls input{width:86px}
+.mod-panel{box-sizing:border-box;position:fixed;resize:both;overflow:auto;z-index:1200;background:#191d23;color:#edf3f4;font:12px system-ui;padding:0 14px 14px;border:1px solid #546064;border-radius:10px;box-shadow:0 12px 42px #0007;min-width:min(320px,100vw);min-height:min(240px,100vh);max-width:100vw;max-height:100vh}
+.mod-panel.floating{inset:0!important;width:100%!important;height:100%!important;resize:none;border:0;border-radius:0}
+.mod-panel header{position:sticky;top:0;background:#191d23;z-index:1;padding:6px 0 10px;border-bottom:1px solid #42515b}
+.mod-panel:not(.floating) header>div{cursor:move;touch-action:none;user-select:none}
+.mod-panel strong{flex:1;color:#b7c7cf}
+.mod-panel h2{margin:8px 0 2px;font:600 19px system-ui;color:#71edce}
+.mod-panel small{font:12px system-ui;color:#becdd6}
+.mod-panel .targets button[aria-pressed=true]{border-color:#71edce;box-shadow:inset 0 -2px #71edce}
+.mod-panel .targets button[aria-pressed=false]:hover{background:#45515c}
+.mod-panel .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:8px}
+.mod-panel .fields b{grid-column:1/-1;padding:10px 0 4px;border-top:1px solid #37434a;color:#87dacf}
+.mod-panel label{min-width:0;color:#c4d1da}
+.mod-panel label :is(select,input:not([type=checkbox])){width:100%;box-sizing:border-box;min-width:0}
+.mod-panel pre{font:12px/1.55 monospace;background:#10161b;padding:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mod-panel button{cursor:pointer}.mod-panel button:disabled{opacity:.5;cursor:default}
+.mod-panel .readings{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:8px 0}
+.mod-panel .readings span{background:#252d35;padding:7px;color:#bbcbd5;border-radius:4px}
+.mod-panel .readings b{display:block;color:#fff;font:600 15px monospace;margin-top:4px}
+.mod-panel .readings span:last-child b{color:#71edce}
+</style>
+ <header><div class="mod-controls"><strong></strong><button>Detach</button><button>Close</button><select><option>All</option><option>Active</option><option>Audio</option><option>Tempo</option><option>Free</option></select></div><h2></h2><small></small></header>
+ <div class="mod-controls targets"></div><section class="readings"><span>Manual<b>—</b></span><span>Change<b>—</b></span><span>Effective<b>—</b></span></section>
+ <p><span style="color:#fbb567">━ Signal</span>　<span style="color:#45edd0">━ Response</span></p><canvas width="376" height="68" style="width:100%;background:#11161c"></canvas><pre style="white-space:pre-wrap"></pre>
  <div class="mod-controls"><button>Bypass</button><button disabled title="Experimental comparison awaits performance approval">Compare</button><button>Reset to Saved</button><button>Restore Inherited</button></div>
- <div class="mod-controls"></div><div class="mod-controls"><select><option>Instrument</option><option>Scene</option><option>Shared Profile</option><option>Preset</option></select><button>Save</button></div><output></output>`;
+ <div class="mod-controls fields"></div><div class="mod-controls">Save to <select><option>Instrument</option><option>Scene</option><option>Shared Profile</option><option>Preset</option></select><button>Save</button></div><output></output>`;
   document.body.append(box);
   const [header, targets, actions, fields, footer] = box.querySelectorAll("div");
   const [detach, close] = header.querySelectorAll("button"),
@@ -24,8 +45,17 @@ export function modulationPanel({ store, contexts, events, send }) {
     scope = footer.querySelector("select"),
     message = box.querySelector("output"),
     trace = box.querySelector("canvas").getContext("2d");
-  let popup,
-    selected,
+  const dock = modWindow(box, header, detach);
+  const title = box.querySelector("h2"),
+    route = box.querySelector("small"),
+    readings = box.querySelectorAll(".readings b");
+  function clearReadings() {
+    history = [];
+    trace.clearRect(0, 0, 376, 68);
+    box.querySelector("pre").textContent = "";
+    for (const node of readings) node.textContent = "—";
+  }
+  let selected,
     config,
     run,
     items = [],
@@ -138,6 +168,13 @@ export function modulationPanel({ store, contexts, events, send }) {
   function renderFields() {
     const c = config,
       audio = c.source === "Audio";
+    title.textContent =
+      (selected.bypass ? "Bypassed · " : "Editing · ") +
+      selected.name +
+      (selected.unit ? " (" + selected.unit + ")" : "");
+    route.textContent =
+      [c.source, c.wave, c.dynamics, selected.name].join(" → ") +
+      (selected.amountControl ? "  ·  " + selected.amountControl : "");
     options.wave = audio ? detectors : waves.filter((w) => compatible(w, c.source, selected.kind));
     const keys = [
       "source",
@@ -163,7 +200,20 @@ export function modulationPanel({ store, contexts, events, send }) {
           : []),
     ];
     fields.replaceChildren();
+    const groups = {
+      source: "Source",
+      amount: "Intensity & range",
+      band: "Audio detector",
+      period: "Timing",
+      curve: "Response",
+      dynamics: "Dynamics",
+    };
     for (const k of keys) {
+      if (groups[k]) {
+        const h = document.createElement("b");
+        h.textContent = groups[k];
+        fields.append(h);
+      }
       const label = document.createElement("label"),
         el = document.createElement(options[k] ? "select" : "input");
       const unit = ["gap", "smoothing", "attack", "release"].includes(k)
@@ -173,7 +223,8 @@ export function modulationPanel({ store, contexts, events, send }) {
             ? " beats"
             : " s"
           : "";
-      label.textContent = k + unit;
+      label.textContent =
+        k[0].toUpperCase() + k.slice(1).replace(/[A-Z]/g, (m) => " " + m.toLowerCase()) + unit;
       label.title =
         k === "phase"
           ? "Normalized cycle 0–1"
@@ -199,7 +250,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   }
   function select(item) {
     selected = item;
-    history = [];
+    clearReadings();
     config = normalizeMod(item.config ?? {}, item);
     original = structuredClone(config);
     compareMode = false;
@@ -249,7 +300,11 @@ export function modulationPanel({ store, contexts, events, send }) {
     const seq = ++revision;
     const lane = contexts.get();
     run = lane.running?.parameterRun;
-    header.firstChild.textContent = "MOD · " + lane.id.toUpperCase();
+    clearReadings();
+    title.textContent = "Select a target";
+    route.textContent = "";
+    header.firstChild.textContent =
+      "MOD · " + lane.id.toUpperCase() + " · " + (lane.running?.metadata?.scene?.name ?? "Scene");
     items = [];
     selected = null;
     fields.replaceChildren();
@@ -337,26 +392,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   };
   close.onclick = () => {
     box.hidden = true;
-    popup?.close();
-  };
-  detach.onclick = () => {
-    if (popup && !popup.closed) {
-      popup.close();
-      return;
-    }
-    popup = window.open("", "Modulation", "width=460,height=700");
-    if (!popup) return report("Popup blocked");
-    popup.document.title = "HYDRACTRL · MOD";
-    popup.document.body.style.background = "#191d23";
-    popup.document.body.append(box);
-    box.style.top = "8px";
-    detach.textContent = "Dock";
-    popup.addEventListener("beforeunload", () => {
-      document.body.append(box);
-      box.style.top = "12%";
-      detach.textContent = "Detach";
-      popup = null;
-    });
+    dock();
   };
   for (const event of ["sketch:run", "performance:focus", "preset:change"])
     events.on(event, refresh);

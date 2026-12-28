@@ -62,6 +62,7 @@ export function rack(clock, audio, metadata) {
         .map((e) => ({
           id: e.d.id,
           name: e.d.name,
+          amountControl: entries.get(e.config?.modId ?? e.d.modId)?.d.name,
           unit: e.d.unit,
           kind: e.d.kind,
           modulation: e.d.modulation,
