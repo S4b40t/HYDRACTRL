@@ -1412,3 +1412,9 @@ dialog.setup-tools::backdrop { background: #0009; }
   border-bottom-color: var(--color-text-primary);
 }
 .metadata-panel button:disabled { opacity: .45; cursor: default; }
+.metadata-panel table.resolved-values {width:100%;border-collapse:collapse;white-space:normal;text-align:left;font:12px system-ui}
+.resolved-values :is(th,td){padding:8px 6px;border-bottom:1px solid rgba(var(--color-contrast-rgb),.14);overflow-wrap:anywhere}
+.resolved-values td:nth-child(2){font:13px monospace}
+.resolved-values [data-origin]{display:inline-block;white-space:nowrap;font-weight:600;border-radius:5px;padding:3px 6px;background:#293747;color:#b8d9ff}
+.resolved-values [data-origin="instrument"]{background:#143e39;color:#85ecd2}
+.resolved-values [data-origin="scene"]{background:#463422;color:#ffcf93}
