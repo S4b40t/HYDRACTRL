@@ -54,7 +54,13 @@ export async function runWithRecovery(
     const result = await execute(hydra, sketch);
     if (result.success) return result;
     if (lastGood) {
-      await execute(hydra, lastGood);
+      console.warn("Runtime failure: feedback reset, restoring last working sketch");
+      const recovered = await execute(hydra, lastGood);
+      if (!recovered.success)
+        return {
+          success: false,
+          message: result.message + "; recovery failed: " + recovered.message,
+        };
       applySketchParameters(hydra, previous, true);
     }
     return { success: false, message: result.message || "Unknown error" };

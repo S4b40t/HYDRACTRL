@@ -33,7 +33,7 @@ import {
   detectOutputServer,
   outputSocketPath,
 } from "./core/outputProtocol.js";
-import { createPrimaryRunner, isPaletteTransition, runWithRecovery } from "./core/primaryRunner.js";
+import { createPrimaryRunner, isPaletteTransition } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
 import { applySketchParameters, executeSketch, readSketchParameters } from "./core/sketchRunner.js";
 import { copyTransformMetadata } from "./core/transformMetadata.js";
@@ -178,7 +178,8 @@ async function init() {
       return;
     }
     if (primary) installLinkClient(window);
-    const primaryRunner = primary ? createPrimaryRunner({ hydra }) : null;
+    const runner = createPrimaryRunner({ hydra });
+    const primaryRunner = primary ? runner : null;
 
     // Part of the page, so the frames the desktop app shares carry it
     codeOverlay = createCodeOverlayView(document.getElementById("hydra-canvas"));
@@ -187,7 +188,7 @@ async function init() {
     let followsEditor = false;
     let overlaySnapshot = null;
     let parameterState = null;
-    let lastRendered = null;
+
     let outputRuns = Promise.resolve();
 
     function queueRun(task) {
@@ -228,14 +229,10 @@ async function init() {
       ) {
         return { success: true, skipped: true };
       }
-      const result = primaryRunner
-        ? await primaryRunner.runSketch(sketch, { runId })
-        : sketch.initialPalette === undefined
-          ? await executeSketch(hydra, sketch)
-          : await runWithRecovery(hydra, sketch, lastRendered);
+      const result = await runner.runSketch(sketch, { runId });
       if (result.skipped) return result;
       if (result.success) {
-        lastRendered = sketch;
+
         showRunning(sketch);
         applySketchParameters(hydra, parameterState, true);
       } else {
