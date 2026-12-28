@@ -43,6 +43,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
   let active = null;
   let mappings = new Map();
   const pickups = new Map();
+  const picked = new Set();
 
   const warnings = new Map();
   const defaults = new Set();
@@ -121,6 +122,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     }
     mappings = resolve(slot ? read(slot) : new Map());
     pickups.clear();
+    picked.clear();
   }
 
   function assign(name, candidate) {
@@ -202,6 +204,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
         );
       }
       const value = pickups.get(name)(control.value);
+      if (value !== undefined) picked.add(name);
       if (value !== undefined && name === "Palette" && catalog) {
         if (!onPalette?.(value)) setPalette(value, false);
       } else if (value !== undefined && value !== active.values.get(name)) {
@@ -262,7 +265,12 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     reloadMappings: () => {
       if (active) mappings = resolve(active.slot ? read(active.slot) : new Map());
     },
-    resetPickup: () => pickups.clear(),
+    pickup: (name) =>
+      !mappings.has(name) ? "Unmapped" : picked.has(name) ? "Picked up" : "Waiting for pickup",
+    resetPickup: () => {
+      picked.clear();
+      pickups.clear();
+    },
     resetValues,
   };
 }
