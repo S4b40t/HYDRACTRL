@@ -585,6 +585,42 @@ async function main() {
           inMainWindow(
             `(()=>{const panel=document.querySelector(".mod-panel"),enable=panel.querySelector(".mod-enable"),target=()=>Array.from(panel.querySelectorAll(".targets button")).find(b=>b.textContent.includes("Memory")),click=name=>Array.from(panel.querySelectorAll("button")).find(b=>b.textContent===name).click(),status=()=>panel.querySelector("pre").textContent; ${body}})()`,
           );
+        await modUI('click("Disable");return true');
+        await sleep(400);
+        check(
+          "Legacy Position disable and unsaved scope",
+          await modUI(
+            'return status()==="Disabled"&&panel.querySelector("header").textContent.includes("Unsaved · Output A · Position → Instrument")',
+          ),
+        );
+        await inMainWindow(
+          'Array.from(document.querySelectorAll(".editor-footer-left button")).find(b=>b.textContent==="Presets").click();hydractrl.performance.focus("b");true',
+        );
+        await sleep(650);
+        check(
+          "B has independent presets and MOD status",
+          await modUI(
+            'return document.querySelector(".bt-presets small").textContent.includes("B  /  Halo")&&!panel.querySelector("header").textContent.includes("Unsaved")&&document.querySelectorAll(".bt-presets article button").length===1',
+          ),
+        );
+        await inMainWindow('hydractrl.performance.focus("a");true');
+        await sleep(650);
+        check(
+          "A retains its draft and manual preset is clean",
+          await modUI(
+            'return panel.querySelector("header").textContent.includes("Unsaved")&&!document.querySelector(".bt-presets strong").textContent.includes("*")',
+          ),
+        );
+        await modUI(
+          'click("Reset to Saved");document.querySelector(".bt-presets header button:last-child").click();return true',
+        );
+        await sleep(650);
+        check(
+          "Legacy reset restores processor and UI",
+          await modUI(
+            'return status().includes("2 active")&&enable.textContent==="Disable"&&!panel.querySelector("header").textContent.includes("Unsaved")&&panel.querySelector(".targets button").textContent.includes("Free")',
+          ),
+        );
         check(
           "Memory is eligible without a knob",
           await modUI(

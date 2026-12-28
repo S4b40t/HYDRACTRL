@@ -182,9 +182,15 @@ export function createWindowManager({
         trackSettings(child, url);
         return;
       }
-      if (frameName !== "HydractrlNavigation" || !["", "about:blank"].includes(url)) return;
-      if (isLive(navigation)) navigation.destroy();
-      navigation = child;
+      if (
+        !["HydractrlNavigation", "Modulation", "Presets"].includes(frameName) ||
+        !["", "about:blank"].includes(url)
+      )
+        return;
+      if (frameName === "HydractrlNavigation") {
+        if (isLive(navigation)) navigation.destroy();
+        navigation = child;
+      }
       child.setMinimumSize(300, 325);
       child.setMenuBarVisibility(false);
       child.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -205,8 +211,10 @@ export function createWindowManager({
         }
       };
       screen.on("display-removed", restoreOnScreen);
+      screen.on("display-metrics-changed", restoreOnScreen);
       child.once("closed", () => {
         screen.removeListener("display-removed", restoreOnScreen);
+        screen.removeListener("display-metrics-changed", restoreOnScreen);
         if (navigation === child) navigation = null;
       });
     });
