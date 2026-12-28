@@ -147,3 +147,21 @@ test("a rapid disable and re-enable waits for shutdown of the previous process",
   await quit;
   expect(workers).toHaveLength(2);
 });
+test("B4 peer loss, stale hold, manual edit and resync", () => {
+  const { service, workers, at } = harness();
+  service.configure({ enabled: true, quantum: 4 });
+  const w = workers[0];
+  w.emit(1, 0, 4, 140);
+  expect(service.tempo(125)).toBe(false);
+  at(100000);
+  w.emit(0);
+  at(800000);
+  const before = service.snapshot();
+  expect(before.anchor.bpm).toBe(140);
+  expect(service.tempo(125)).toBe(true);
+  expect(service.snapshot().anchor.beat).toBeCloseTo(projectLink(before.anchor, 800000).beat);
+  w.emit(0);
+  expect(service.snapshot().anchor.bpm).toBe(125);
+  w.emit(1, 0, 4, 144);
+  expect(service.snapshot().anchor.bpm).toBe(144);
+});

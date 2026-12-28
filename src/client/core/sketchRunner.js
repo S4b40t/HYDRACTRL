@@ -156,6 +156,27 @@ async function executeOne(
   const syntax = checkSketchSyntax({ setup, main });
   if (syntax) return { success: false, message: syntax };
   const scope = beginRun(hydra);
+  const start = performance.now();
+  const clock = {
+    read() {
+      const now = performance.now();
+      const beat = now / 500;
+      return {
+        ...(globalThis.hydractrlLink?.read() ?? {
+          beat,
+          grid: beat,
+          bpm: 120,
+          phase: beat % 4,
+          normalizedPhase: (beat % 4) / 4,
+          quantum: 4,
+          status: "local",
+          synced: false,
+          epoch: 0,
+        }),
+        elapsed: (now - start) / 1000,
+      };
+    },
+  };
   let accepted = false;
   const previousVideos = sourceVideos(hydra);
   try {
@@ -178,7 +199,7 @@ async function executeOne(
       register,
       registerPalette,
       audio ?? globalThis.a,
-      { runtime: scope.runtime },
+      { runtime: scope.runtime, clock },
       scope,
     );
     if (result?.success && initialPalette !== undefined && !state.catalog) {
