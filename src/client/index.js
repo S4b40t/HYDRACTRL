@@ -145,7 +145,7 @@ function initEditor() {
     onShow: (tab) => {
       refreshSetup?.();
       tabButtons.forEach((button) => {
-        button.classList.toggle("active", button.dataset.tab === tab);
+        button.classList.toggle("active", !editorContent.hidden && button.dataset.tab === tab);
       });
     },
   });
@@ -173,13 +173,15 @@ function initEditor() {
     editor: { ...tabs.snapshot(), setup: undefined },
     history: { ...editor.capturePerformanceHistory(), setupSource: setups.read(focusedOutput()) },
   });
-  editor.restorePerformance = (state, history) => {
+  editor.restorePerformance = (state, history, preserveTab = false) => {
+    const selected = tabs.current();
     const setup = setups.read(focusedOutput());
     if (history && history.setupSource !== setup) {
       history.tabs.delete("setup");
       if (state.tab === "setup") history.state = null;
     }
     tabs.restore({ ...state, setup, history });
+    if (preserveTab && !editorContent.hidden) tabs.show(selected);
   };
 
   // Make the editor draggable by the handle with position persistence
@@ -1125,6 +1127,7 @@ async function init() {
         editor._editor.restorePerformance(
           lane.editor ?? { main: DEFAULT_CODE, setup: "" },
           lane.history,
+          true,
         );
         slotsPanel.restoreNavigation(lane.navigation);
         midiManager?.syncFocusedScene(slotsPanel.getBank());

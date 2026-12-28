@@ -55,7 +55,16 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
     };
     panel.firstChild.append(tempo, bpm);
   }
-  const originals = [run.innerHTML, save.innerHTML];
+  const originals = [run, save].map((b) => ({ label: b.firstChild.textContent, title: b.title }));
+  let selectedView = source;
+  function selectView(next) {
+    selectedView = next;
+    for (const tab of [source, resolved, changes])
+      tab.setAttribute("aria-pressed", String(tab === next));
+    article.hidden = next !== source;
+    pre.hidden = next === source;
+    format.disabled = next !== source;
+  }
   const service = configuration(store, localStorage, library);
   const histories = new Map();
   let doc,
@@ -77,8 +86,7 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
   const current = () =>
     slots.getEditorSlot() ?? { bank: slots.getBank(), slot: slots.getActiveSlotIndex() };
   function showSource() {
-    article.hidden = false;
-    pre.hidden = true;
+    selectView(source);
     view?.focus();
   }
   function navigate(id, path = []) {
@@ -127,15 +135,24 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
             ],
           });
     view = new EditorView({ state, parent: article });
-    showSource();
     report(
       (localStorage.getItem(doc.key) ? "Recovered draft" : "Saved source") +
         " · Output " +
         contexts.focused().toUpperCase(),
     );
+    restoreView();
+  }
+  function restoreView() {
+    if (selectedView === source) showSource();
+    else {
+      pre.textContent = "";
+      selectedView.click();
+    }
   }
   function refresh() {
-    if (active && follow.checked) navigate(...associated(store.data, current()));
+    if (!active) return;
+    if (follow.checked) navigate(...associated(store.data, current()));
+    else restoreView();
   }
   function toggle(open) {
     active = open;
@@ -146,13 +163,17 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
     for (const tab of find("editor-tabs").querySelectorAll("[data-tab]"))
       if (open) tab.classList.remove("active");
     if (open) {
-      run.textContent = "Validate";
-      save.textContent = "Save local";
+      run.firstChild.textContent = "Validate ";
+      run.title = "Validate metadata (Ctrl+Enter or Cmd+Enter)";
+      save.firstChild.textContent = "Save local ";
+      save.title = "Save metadata locally (Ctrl+S or Cmd+S)";
       if (!doc || follow.checked) refresh();
-      else showSource();
+      else restoreView();
     } else {
-      run.innerHTML = originals[0];
-      save.innerHTML = originals[1];
+      [run, save].forEach((b, i) => {
+        b.firstChild.textContent = originals[i].label;
+        b.title = originals[i].title;
+      });
     }
   }
   toggle(false);
@@ -213,6 +234,7 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
     [changes, "changes"],
   ])
     b.onclick = attempt(() => {
+      if (selectedView === b) selectView(source);
       const { next } = doc.validate();
       const info = library?.resolve?.(next, doc, current());
       if (!info && mode === "resolved") throw Error("Library resolver unavailable");
@@ -223,8 +245,7 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
         null,
         2,
       );
-      article.hidden = true;
-      pre.hidden = false;
+      selectView(b);
     });
   discard.onclick = () => {
     if (confirm("Discard local draft and load saved source?")) {

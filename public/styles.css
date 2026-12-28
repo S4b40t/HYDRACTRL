@@ -1394,3 +1394,21 @@ dialog.setup-tools::backdrop { background: #0009; }
 .metadata-panel article,.metadata-panel pre {flex:1; min-height:0;overflow:auto;margin:0}
 .metadata-panel .cm-editor {height:100%;font:13px monospace}
 .metadata-panel output {overflow:auto;max-height:50px}
+
+.metadata-panel button[aria-pressed] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.metadata-panel button[aria-pressed]:hover,
+.metadata-panel button[aria-pressed="true"] {
+  color: var(--color-text-primary);
+  background: rgba(var(--color-contrast-rgb), .09);
+}
+.metadata-panel button[aria-pressed="true"] {
+  border-bottom-color: var(--color-text-primary);
+}
+.metadata-panel button:disabled { opacity: .45; cursor: default; }
