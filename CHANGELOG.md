@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.2] - 2026-12-28
+
+Local Windows candidate. Adds modulation monitoring and calibration, manual scene presets, optional shared-knob confirmation and clearer Metadata focus and subview indicators. Experimental comparison remains disabled. Restore the matching pre-migration executable and profile together for rollback.
+
 ## [1.2.2-portable.biotech.1] - 2026-12-27
 
 Collection v2 atomic local saves, metadata editing, isolated feedback cleanup, shared tempo hold and version 1 instrument hooks. Includes a disposable Specimen 01 fixture. No production library or packaged deployment.
