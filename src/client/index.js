@@ -1,5 +1,5 @@
 import { presetPanel } from "./core/presetPanel.js";
-import { capture, resolvePreset } from "./core/presets.js";
+import { capture, choices, resolvePreset } from "./core/presets.js";
 let presets;
 import { createDocPanel } from "../DocPanel.js";
 import { createMidiManager } from "../MidiManager.js";
@@ -916,6 +916,23 @@ async function init() {
     const slotsPanel = createSlotsPanel(editor, hydra, runCodeOnAllInstances, isMobile, {
       // Don't let slot 0 overwrite a sketch that was loaded from the URL
       keepEditorContent: urlSketch !== null || (dualEnabled && Boolean(initialLane.running)),
+      getPresets: isMobile
+        ? undefined
+        : (target) => choices(snapshot(collection().data, target, focusedOutput()).scene),
+      getPresetName: () => {
+        const l = performanceContexts.get();
+        return (
+          choices(l.running?.metadata?.scene).find((p) => p.id === l.presetId)?.name ?? "Initial"
+        );
+      },
+      applyPreset: async (p, value) => {
+        try {
+          return await presets.recall(p, value);
+        } catch (e) {
+          notifyError(e.message);
+          return false;
+        }
+      },
       applyPalette: (id, value) => performanceContexts.get(id).parameters.setPalette(value),
       onPendingChange: () => colorControls?.refresh(),
       // For the code overlay's scenes and slots indicator
@@ -980,6 +997,8 @@ async function init() {
         events,
         send: sendControl,
       });
+    events.on("preset:change", slotsPanel.updateNavigation);
+    events.on("sketch:run", slotsPanel.updateNavigation);
     colorControls = createColorControls({
       storage,
       events,

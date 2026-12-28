@@ -36,14 +36,45 @@ export function createSceneRecalls(getOutputId) {
   };
 }
 
+export function variationIndex(cc, count) {
+  return Math.floor((cc * Math.min(count, 32)) / 128);
+}
 export function createSceneConfirmation({
   getActive,
   getDelay,
   getMode,
   recall,
+  getShared = () => false,
+  getPresets = () => [],
+  applyPreset,
   applyPalette,
   onChange,
 }) {
+  let variation = null,
+    last,
+    anchor;
+  function choose(id) {
+    cancelTimer();
+    variation = getPresets(pending ?? getActive()).find((p) => p.id === id) ?? null;
+    anchor = last;
+    revision++;
+    onChange();
+  }
+  function browse(cc) {
+    last = cc;
+    if (!variation || !getShared()) return false;
+    if (anchor === undefined) {
+      anchor = cc;
+      return true;
+    }
+    if (anchor !== null && Math.abs(anchor - cc) < 3) return true;
+    anchor = null;
+    const list = getPresets(pending ?? getActive());
+    variation = list[variationIndex(cc, list.length)];
+    revision++;
+    onChange();
+    return true;
+  }
   let pending = null;
   let palette;
   let revision = 0;
@@ -60,7 +91,8 @@ export function createSceneConfirmation({
 
   function clear() {
     cancelTimer();
-    if (!pending && palette === undefined) return;
+    if (!pending && !variation && palette === undefined) return;
+    variation = null;
     pending = null;
     palette = undefined;
     paletteRevision++;
@@ -69,12 +101,20 @@ export function createSceneConfirmation({
   }
 
   async function confirm() {
-    if (!pending && palette === undefined) return;
+    if (!variation && getShared() && inFlight === null && (pending || palette === undefined)) {
+      const list = getPresets(pending ?? getActive());
+      if (list.length > 1) {
+        choose(list[0].id);
+        return;
+      }
+    }
+    if (!pending && !variation && palette === undefined) return;
     cancelTimer();
     if (inFlight !== null) {
       if (revision !== inFlight) ready = revision;
       return;
     }
+    const selected = variation;
     const target = pending;
     const value = palette;
     const paletteVersion = paletteRevision;
@@ -83,9 +123,12 @@ export function createSceneConfirmation({
     try {
       const applied =
         target && !sameDestination(target, getActive())
-          ? await recall(target, value)
-          : value === undefined || (await applyPalette?.(value));
+          ? await recall(target, value, selected ?? undefined)
+          : selected
+            ? await applyPreset(selected, value)
+            : value === undefined || (await applyPalette?.(value));
       if (applied !== false) {
+        if (variation === selected) variation = null;
         if (pending === target) pending = null;
         if (paletteRevision === paletteVersion) palette = undefined;
         onChange();
@@ -98,7 +141,14 @@ export function createSceneConfirmation({
 
   function restart() {
     cancelTimer();
-    if (!pending || palette !== undefined || revision === inFlight || getMode() !== "automatic")
+    if (
+      getShared() ||
+      variation ||
+      !pending ||
+      palette !== undefined ||
+      revision === inFlight ||
+      getMode() !== "automatic"
+    )
       return;
     timer = setTimeout(() => void confirm(), getDelay() * 1000);
   }
@@ -108,6 +158,11 @@ export function createSceneConfirmation({
   }
 
   function select(target) {
+    if (variation) {
+      variation = null;
+      revision++;
+      onChange();
+    }
     if (sameDestination(target, getActive())) {
       if (!pending) return;
       pending = null;
@@ -132,6 +187,9 @@ export function createSceneConfirmation({
   }
 
   return {
+    choose,
+    browse,
+    variation: () => variation,
     select,
     confirm,
     clear,
