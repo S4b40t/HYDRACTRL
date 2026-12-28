@@ -44,6 +44,40 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
   let mappings = new Map();
   const pickups = new Map();
 
+  function resolve(saved) {
+    const result = new Map(saved);
+    const used = new Set();
+    const defs = [...active.parameters.values()];
+    for (const d of defs) {
+      const alias = d.name.replace(/\bMOD\b/, "AR");
+      const keys = [d.id, ...(d.aliases ?? []), alias, d.name].filter(Boolean);
+      for (const key of keys) {
+        if (!saved.has(key)) continue;
+        if (
+          used.has(key) ||
+          defs.some(
+            (other) =>
+              other !== d &&
+              (other.name === key || other.aliases?.includes(key) || other.id === key),
+          )
+        ) {
+          console.warn("Ambiguous MIDI binding", key);
+          continue;
+        }
+        used.add(key);
+        result.delete(key);
+        result.set(d.name, saved.get(key));
+        break;
+      }
+    }
+    return result;
+  }
+  function persist(next) {
+    return write(
+      active.slot,
+      new Map([...next].map(([name, v]) => [active.parameters.get(name)?.id || name, v])),
+    );
+  }
   function activate(run, slot, definitions, savedValues, nextCatalog = null) {
     catalog = nextCatalog;
     customHues = null;
@@ -64,7 +98,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
         active.values.set(name, Math.max(definition.min, Math.min(definition.max, value)));
       }
     }
-    mappings = slot ? read(slot) : new Map();
+    mappings = slot ? resolve(read(slot)) : new Map();
     pickups.clear();
   }
 
@@ -86,7 +120,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     } else {
       next.delete(name);
     }
-    if (!write(active.slot, next)) return "Could not save the sketch mapping.";
+    if (!persist(next)) return "Could not save the sketch mapping.";
     mappings = next;
     pickups.delete(name);
     if (!binding && previous?.articulation) onChange(snapshot());
@@ -99,7 +133,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
       return "Learn a CC before editing articulation.";
     const next = new Map(mappings);
     next.set(name, normalizeBinding({ ...binding, articulation }));
-    if (!write(active.slot, next)) return "Could not save articulation.";
+    if (!persist(next)) return "Could not save articulation.";
     mappings = next;
     onChange(snapshot());
     return null;
@@ -204,7 +238,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
         binding: mappings.get(definition.name),
       })),
     reloadMappings: () => {
-      mappings = active?.slot ? read(active.slot) : new Map();
+      mappings = active?.slot ? resolve(read(active.slot)) : new Map();
     },
     resetPickup: () => pickups.clear(),
     resetValues,

@@ -1,9 +1,16 @@
+import { createSafeStorage } from "./client/core/Storage.js";
+import { showChoiceDialog } from "./client/core/choiceDialog.js";
 /**
  * Slots Panel Component
  * A draggable panel with 16 slots for saving and loading Hydra programs
  */
-import { createSafeStorage } from "./client/core/Storage.js";
-import { showChoiceDialog } from "./client/core/choiceDialog.js";
+import {
+  collection,
+  normalizeCollection,
+  scene,
+  strictJSON,
+  transfer,
+} from "./client/core/collection.js";
 import { notify, notifyError } from "./client/core/notify.js";
 import { normalizeParameterMappings } from "./client/core/parameterMappings.js";
 import {
@@ -96,6 +103,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   const savedPosition = loadPanelPosition("slots-panel");
 
   // The saved width, or the one for the slot size the system panel used to set
+  const localStorage = collection();
   const legacySlotSize = Number(localStorage.getItem("hydractrl-slot-size")) || SLOT_MIN;
   const initialWidth = clampSlotsPanelWidth(
     savedPosition?.width || slotsPanelWidth(legacySlotSize),
@@ -213,34 +221,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     bankDots.push(dot);
   }
 
-  // Create dice button for random scenes
-  const diceBtn = document.createElement("div");
-  diceBtn.className = "dice-button";
-  diceBtn.title = "Load random scenes";
-  diceBtn.style.fontSize = "12px";
-  diceBtn.style.width = "16px";
-  diceBtn.style.height = "16px";
-  diceBtn.style.display = "flex";
-  diceBtn.style.alignItems = "center";
-  diceBtn.style.justifyContent = "center";
-  diceBtn.style.cursor = "pointer";
-  diceBtn.style.color = contrast(1);
-  diceBtn.style.marginLeft = "4px";
-  diceBtn.style.borderRadius = "3px";
-  diceBtn.style.transition = "all 0.2s ease";
-  diceBtn.innerHTML = "🎲";
-
-  // Add hover effect
-  diceBtn.addEventListener("mouseover", () => {
-    diceBtn.style.backgroundColor = contrast(0.2);
-    diceBtn.style.transform = "scale(1.2)";
-  });
-
-  diceBtn.addEventListener("mouseout", () => {
-    diceBtn.style.backgroundColor = "transparent";
-    diceBtn.style.transform = "scale(1)";
-  });
-
   // Create shortcuts label
   const shortcutsLabel = document.createElement("div");
   shortcutsLabel.className = "shortcut";
@@ -249,7 +229,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     "<span style='font-size: 10px; color: var(--color-text-secondary);'>Alt/⌥ + ←/→</span>";
 
   dotsContainer.appendChild(shortcutsLabel);
-  dotsContainer.appendChild(diceBtn);
 
   // Create icons container
   const iconsContainer = document.createElement("div");
@@ -358,7 +337,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   let currentBank = 0; // Default to first bank
   let activeSlotIndex = 0; // Default to first slot
   const recalls = createSceneRecalls(() => options.getOutputId?.());
-  const navigationStorage = createSafeStorage();
+  const navigationStorage = createSafeStorage({ backend: localStorage });
   const confirmation = readConfirmationPreferences(navigationStorage);
   const selections = new Map();
 
@@ -382,9 +361,10 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   const getStorageKey = slotStorageKey;
-  const parameterStorage = createSlotParameterStorage(createSafeStorage());
+
   const sceneMetadata = new Map();
   let editorSlot = null;
+  localStorage.subscribe(() => sceneMetadata.clear());
 
   function getBankMetadata(bank) {
     if (!sceneMetadata.has(bank)) {
@@ -393,6 +373,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
         describeSceneBank(bank, (slot) => {
           const key = getStorageKey(bank, slot);
           return {
+            name: scene(localStorage.data.banks[bank], slot)?.metadata.name,
+            bankName: localStorage.data.banks[bank].metadata.name,
             code: navigationStorage.get(key),
             thumbnail: navigationStorage.get(`${key}-thumbnail`),
           };
@@ -400,17 +382,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       );
     }
     return sceneMetadata.get(bank);
-  }
-
-  function storeImportedSlot(bank, slot, decodedCode) {
-    const location = { bank, slot: slot.slotIndex };
-    const key = getStorageKey(bank, slot.slotIndex);
-    const previous = localStorage.getItem(key);
-    localStorage.setItem(key, decodedCode);
-    if (parameterStorage.write(location, normalizeParameterMappings(slot.midi))) return;
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
-    throw new Error("Could not save imported MIDI assignments.");
   }
 
   // Store slot elements for easy access
@@ -774,74 +745,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     return false;
   }
 
-  // Function to check localStorage size and purge thumbnails if needed
-  function checkAndPurgeLocalStorage() {
-    try {
-      // Calculate total localStorage size
-      let totalSize = 0;
-      const thumbnailKeys = [];
-
-      // Iterate through all localStorage keys
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        const value = localStorage.getItem(key);
-
-        // Calculate size in bytes (approximate)
-        const size = (key.length + value.length) * 2; // UTF-16 uses 2 bytes per character
-        totalSize += size;
-
-        // Collect thumbnail keys for potential purging
-        if (key.includes("-thumbnail")) {
-          thumbnailKeys.push({
-            key,
-            size,
-            timeStamp: Number(localStorage.getItem(key + "-timestamp") || Date.now()),
-          });
-        }
-      }
-
-      // Convert to MB
-      const totalSizeMB = totalSize / (1024 * 1024);
-
-      // If we're approaching the 5MB limit, start purging thumbnails
-      // Starting with oldest ones first
-      if (totalSizeMB > 4.5) {
-        console.warn(
-          `LocalStorage usage high (${totalSizeMB.toFixed(2)}MB). Purging old thumbnails.`,
-        );
-
-        // Sort thumbnails by timestamp (oldest first)
-        thumbnailKeys.sort((a, b) => a.timeStamp - b.timeStamp);
-
-        // Purge thumbnails until we get below 4MB
-        for (const item of thumbnailKeys) {
-          localStorage.removeItem(item.key);
-          localStorage.removeItem(item.key + "-timestamp");
-
-          totalSize -= item.size;
-          const newSizeMB = totalSize / (1024 * 1024);
-
-          if (newSizeMB < 4.0) {
-            console.log(`Purged thumbnails, new size: ${newSizeMB.toFixed(2)}MB`);
-            break;
-          }
-        }
-
-        // Reload thumbnails for current bank after purging
-        loadAllSlotsForCurrentBank();
-        sceneMetadata.clear();
-        updateNavigation();
-        return true; // Thumbnails were purged
-      }
-
-      return false; // No need to purge
-    } catch (error) {
-      console.error("Error checking localStorage size:", error);
-      return false;
-    }
-  }
-
-  // Function to capture screenshot of canvas and set as slot thumbnail
   function captureScreenshot(bankIndex, slotIndex, outputId = options.getOutputId?.()) {
     try {
       // We need to preserve a reference to the exact slot we're capturing for
@@ -849,7 +752,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       const targetSlotIndex = slotIndex;
 
       // Check and purge localStorage if needed before adding a new thumbnail
-      checkAndPurgeLocalStorage();
 
       // Delay capture to allow rendering to complete
       setTimeout(() => {
@@ -1012,7 +914,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     if (choice === null) return;
 
     try {
-      const removed = clearStoredSlots(localStorage, choice, scene);
+      const removed = localStorage.clearSlots(choice, scene);
       // Redraw the scene's slots, keeping the active one marked
       loadAllSlotsForCurrentBank();
       setActiveSlot(activeSlotIndex, false);
@@ -1148,62 +1050,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   // Function to export all filled slots in all banks
   function exportAllSlots() {
-    // Create an object to hold all scenes data
-    const scenesData = {
-      version: 1,
-      banks: [],
-      exportDate: new Date().toISOString(),
-    };
-
-    // Loop through all banks
-    for (let bankIndex = 0; bankIndex < 4; bankIndex++) {
-      const bankData = {
-        bankIndex,
-        slots: [],
-      };
-
-      let hasFilledSlots = false;
-
-      // Loop through all slots in this bank
-      for (let slotIndex = 0; slotIndex < 16; slotIndex++) {
-        const storageKey = getStorageKey(bankIndex, slotIndex);
-        const code = localStorage.getItem(storageKey);
-        const thumbnail = localStorage.getItem(`${storageKey}-thumbnail`);
-
-        if (code) {
-          hasFilledSlots = true;
-          // Add slot data with base64 encoded content
-          // Use encodeURIComponent before btoa to handle non-Latin1 characters
-          const slotData = {
-            slotIndex,
-            code: btoa(encodeURIComponent(code)), // Safe base64 encoding
-          };
-
-          const mappings = parameterStorage.read({ bank: bankIndex, slot: slotIndex });
-          if (mappings.size) slotData.midi = [...mappings];
-
-          // Always include thumbnails in exports if available
-          // Since we're now using tiny thumbnails, they should be small enough
-          if (thumbnail) {
-            slotData.thumbnail = thumbnail;
-          }
-
-          bankData.slots.push(slotData);
-        }
-      }
-
-      // Only add banks that have filled slots
-      if (hasFilledSlots) {
-        scenesData.banks.push(bankData);
-      }
-    }
-
-    // Check if there's data to export
-    if (scenesData.banks.length === 0) {
-      alert("No scenes found to export.");
-      return;
-    }
-
+    const scenesData = { ...localStorage.data, exportDate: new Date().toISOString() };
     // Convert to JSON and prepare for download
     const jsonData = JSON.stringify(scenesData, null, 2);
     const blob = new Blob([jsonData], { type: "application/json" });
@@ -1236,133 +1083,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     }, 1500);
   }
 
-  // Function to load a random JSON file from the banks folder
-  async function loadRandomScenes() {
-    try {
-      // Generate random file number (0-29 for 30 files)
-      const randomFileNumber = Math.floor(Math.random() * 30);
-      const fileName = `bank-${randomFileNumber.toString().padStart(2, "0")}.json`;
-      const fileUrl = `/assets/banks/random/${fileName}`;
-
-      console.log(`Loading random scenes from: ${fileName}`);
-
-      // Fetch the random JSON file
-      const response = await fetch(fileUrl);
-
-      if (!response.ok) {
-        console.warn(`Failed to load ${fileName}, status: ${response.status}`);
-        // Try a few more random files if the first one fails
-        for (let attempts = 0; attempts < 5; attempts++) {
-          const retryFileNumber = Math.floor(Math.random() * 30);
-          const retryFileName = `bank-${retryFileNumber.toString().padStart(2, "0")}.json`;
-          const retryFileUrl = `/assets/banks/random/${retryFileName}`;
-
-          const retryResponse = await fetch(retryFileUrl);
-          if (retryResponse.ok) {
-            const scenesData = await retryResponse.json();
-            await processRandomScenes(scenesData, retryFileName);
-            return;
-          }
-        }
-        throw new Error("Could not load any random scenes after multiple attempts");
-      }
-
-      const scenesData = await response.json();
-      await processRandomScenes(scenesData, fileName);
-    } catch (error) {
-      console.error("Error loading random scenes:", error);
-
-      // Show error notification
-      const notification = document.createElement("div");
-      notification.className = "saved-notification";
-      notification.style.backgroundColor = "var(--color-error)";
-      notification.textContent = "Failed to load random scenes";
-      document.body.appendChild(notification);
-
-      setTimeout(() => {
-        notification.classList.add("fade-out");
-        setTimeout(() => {
-          if (notification.parentNode) {
-            document.body.removeChild(notification);
-          }
-        }, 500);
-      }, 1500);
-    }
-  }
-
-  // Helper function to process the loaded random scenes
-  async function processRandomScenes(scenesData, fileName) {
-    // Validate format
-    if (!scenesData.version || !Array.isArray(scenesData.banks)) {
-      throw new Error("Invalid scenes data format");
-    }
-
-    clearStoredSlots(localStorage, "all");
-
-    // Import all banks and slots from the random file
-    scenesData.banks.forEach((bankData) => {
-      const { bankIndex, slots } = bankData;
-
-      if (bankIndex >= 0 && bankIndex < 4 && Array.isArray(slots)) {
-        slots.forEach((slot) => {
-          if (slot.slotIndex >= 0 && slot.slotIndex < 16 && slot.code) {
-            try {
-              // Decode base64 code and handle non-Latin1 characters
-              const decodedCode = decodeURIComponent(atob(slot.code));
-
-              // Save to localStorage
-              const storageKey = getStorageKey(bankIndex, slot.slotIndex);
-              storeImportedSlot(bankIndex, slot, decodedCode);
-
-              // Save thumbnail if available in the imported data
-              if (slot.thumbnail) {
-                localStorage.setItem(`${storageKey}-thumbnail`, slot.thumbnail);
-                localStorage.setItem(`${storageKey}-thumbnail-timestamp`, Date.now());
-              }
-            } catch (decodeError) {
-              console.error("Error decoding slot data:", decodeError);
-            }
-          }
-        });
-      }
-    });
-
-    // Reload current bank
-    loadAllSlotsForCurrentBank();
-    updateBankDots();
-
-    // Execute the first slot that has code after loading
-    let firstSlotExecuted = false;
-    for (let bankIndex = 0; bankIndex < 4 && !firstSlotExecuted; bankIndex++) {
-      for (let slotIndex = 0; slotIndex < 16; slotIndex++) {
-        const storageKey = getStorageKey(bankIndex, slotIndex);
-        if (localStorage.getItem(storageKey)) {
-          // Switch to the bank if needed
-          if (bankIndex !== currentBank) switchBank(bankIndex, slotIndex);
-          else setActiveSlot(slotIndex);
-          firstSlotExecuted = true;
-          break;
-        }
-      }
-    }
-
-    // Show subtle notification
-    const notification = document.createElement("div");
-    notification.className = "saved-notification";
-    notification.style.backgroundColor = "var(--color-perf-medium)";
-    notification.textContent = `Loaded ${fileName}`;
-    document.body.appendChild(notification);
-
-    setTimeout(() => {
-      notification.classList.add("fade-out");
-      setTimeout(() => {
-        if (notification.parentNode) {
-          document.body.removeChild(notification);
-        }
-      }, 500);
-    }, 1500);
-  }
-
   // Function to import slots from JSON file
   function importSlots() {
     // Create a file input element
@@ -1381,96 +1101,60 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       }
 
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = async (e) => {
         try {
-          const scenesData = JSON.parse(e.target.result);
-
-          // Validate format
-          if (!scenesData.version || !Array.isArray(scenesData.banks)) {
-            throw new Error("Invalid scenes data format");
-          }
-
-          // Confirm import with user
-          const confirmImport = confirm(
-            `Import ${scenesData.banks.length} bank(s) of scenes?\nThis will overwrite any existing scenes in those slots.`,
-          );
-
-          if (confirmImport) {
-            // Import all banks and slots
-            scenesData.banks.forEach((bankData) => {
-              const { bankIndex, slots } = bankData;
-
-              if (bankIndex >= 0 && bankIndex < 4 && Array.isArray(slots)) {
-                slots.forEach((slot) => {
-                  if (slot.slotIndex >= 0 && slot.slotIndex < 16 && slot.code) {
-                    try {
-                      // Decode base64 code and handle non-Latin1 characters
-                      const decodedCode = decodeURIComponent(atob(slot.code));
-
-                      // Save to localStorage
-                      const storageKey = getStorageKey(bankIndex, slot.slotIndex);
-                      storeImportedSlot(bankIndex, slot, decodedCode);
-
-                      // Always remove existing thumbnail first
-                      localStorage.removeItem(`${storageKey}-thumbnail`);
-                      localStorage.removeItem(`${storageKey}-thumbnail-timestamp`);
-
-                      // Save thumbnail if available in the imported data
-                      if (slot.thumbnail) {
-                        localStorage.setItem(`${storageKey}-thumbnail`, slot.thumbnail);
-                        localStorage.setItem(`${storageKey}-thumbnail-timestamp`, Date.now());
-                      }
-                    } catch (decodeError) {
-                      console.error("Error decoding slot data:", decodeError);
-                    }
-                  }
-                });
-              }
+          const incoming = normalizeCollection(strictJSON(e.target.result));
+          const mode = await showChoiceDialog({
+            title: "Import Collection",
+            choices: [
+              { value: "all", label: "Replace Collection", danger: true },
+              { value: "replace", label: "Replace current Bank", danger: true },
+              { value: "duplicate", label: "Copy one scene into active empty slot" },
+            ],
+          });
+          if (!mode) return;
+          let next = incoming;
+          if (mode !== "all") {
+            const source = await showChoiceDialog({
+              title: "Source Bank",
+              choices: incoming.banks.map((b) => ({
+                value: String(b.bankIndex),
+                label: b.metadata.name || "Bank " + (b.bankIndex + 1),
+              })),
             });
-
-            // Reload current bank
-            loadAllSlotsForCurrentBank();
-            updateBankDots();
-
-            // Execute the first slot that has code after import
-            let firstSlotExecuted = false;
-            for (let bankIndex = 0; bankIndex < 4 && !firstSlotExecuted; bankIndex++) {
-              for (let slotIndex = 0; slotIndex < 16; slotIndex++) {
-                const storageKey = getStorageKey(bankIndex, slotIndex);
-                if (localStorage.getItem(storageKey)) {
-                  // Switch to the bank if needed
-                  if (bankIndex !== currentBank) switchBank(bankIndex, slotIndex);
-                  else setActiveSlot(slotIndex);
-                  firstSlotExecuted = true;
-                  break;
-                }
-              }
-            }
-
-            // Show notification
-            const notification = document.createElement("div");
-            notification.className = "saved-notification";
-            notification.textContent = "Scenes imported successfully!";
-            document.body.appendChild(notification);
-
-            setTimeout(() => {
-              notification.classList.add("fade-out");
-              setTimeout(() => {
-                if (notification.parentNode) {
-                  document.body.removeChild(notification);
-                }
-              }, 500);
-            }, 1500);
+            if (source === null) return;
+            const index =
+              mode === "replace"
+                ? 0
+                : await showChoiceDialog({
+                    title: "Copy which scene?",
+                    choices: incoming.banks[source].slots.map((s) => ({
+                      value: String(s.slotIndex),
+                      label: s.metadata.name || "Scene " + (s.slotIndex + 1),
+                    })),
+                  });
+            if (index === null) return;
+            next = transfer(
+              localStorage.data,
+              incoming,
+              +source,
+              currentBank,
+              [[+index, activeSlotIndex]],
+              mode,
+            );
           }
+          localStorage.save(next);
+          editorSlot = null;
+          showBank(currentBank);
+          updateBankDots();
+          updateNavigation();
+          notify("Collection saved. Recall explicitly to run.");
         } catch (error) {
-          console.error("Error importing scenes:", error);
-          alert("Error importing scenes. Invalid file format.");
+          notifyError(error.message);
+        } finally {
+          fileInput.remove();
         }
-
-        // Clean up file input
-        document.body.removeChild(fileInput);
       };
-
       reader.onerror = () => {
         alert("Error reading file");
         document.body.removeChild(fileInput);
@@ -1492,11 +1176,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   importBtn.addEventListener("click", (e) => {
     e.stopPropagation(); // Prevent drag from activating
     importSlots();
-  });
-
-  diceBtn.addEventListener("click", (e) => {
-    e.stopPropagation(); // Prevent drag from activating
-    loadRandomScenes();
   });
 
   // Add hover effects for export/import buttons
@@ -1576,7 +1255,6 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     flashActiveBankDot,
     exportAllSlots,
     importSlots,
-    loadRandomScenes,
   };
 }
 
