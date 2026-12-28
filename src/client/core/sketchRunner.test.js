@@ -164,7 +164,10 @@ describe("videos of earlier runs", () => {
   test("also after a sketch that fails", async () => {
     const old = fakeVideo();
     const hydra = hydraWithSources([old]);
-    const syntax = await executeSketch(hydra,{main:"osc("});expect(syntax.success).toBe(false);expect(old.paused).toBe(false);const result=await executeSketch(hydra,{main:"throw Error(1)"});
+    const syntax = await executeSketch(hydra, { main: "osc(" });
+    expect(syntax.success).toBe(false);
+    expect(old.paused).toBe(false);
+    const result = await executeSketch(hydra, { main: "throw Error(1)" });
     expect(result.success).toBe(false);
     expect(old.paused).toBe(true);
   });

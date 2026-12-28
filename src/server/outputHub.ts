@@ -61,6 +61,7 @@ export interface HelloMessage {
 }
 
 export interface SketchMessage {
+  metadata?: Record<string, unknown>;
   type: "sketch";
   setup: string;
   main: string;
@@ -73,6 +74,8 @@ export interface SketchMessage {
 }
 
 export interface RunMessage {
+  metadata?: Record<string, unknown>;
+  preview?: boolean;
   type: "run";
   id: string;
   setup: string;
@@ -271,10 +274,31 @@ function isRunId(value: unknown): value is string {
 }
 
 /** The setup and main code of a sketch or run, or null when malformed or too long. */
-function parseCode(message: Record<string, unknown>): { setup: string; main: string } | null {
+function parseCode(message: Record<string, unknown>) {
   const setup = typeof message.setup === "string" ? message.setup : "";
   if (typeof message.main !== "string") return null;
   if (setup.length + message.main.length > MAX_SKETCH_LENGTH) return null;
+  if (message.metadata !== undefined) {
+    const metadata = message.metadata as Record<string, unknown>;
+    if (
+      !metadata ||
+      typeof metadata !== "object" ||
+      !["a", "b"].includes(String(metadata.outputId)) ||
+      JSON.stringify(metadata).length > 262144
+    )
+      return null;
+    if (
+      metadata.sceneId !== undefined &&
+      (!isRunId(metadata.sceneId) ||
+        !isRunId(metadata.bankId) ||
+        !metadata.scene ||
+        typeof metadata.scene !== "object" ||
+        !metadata.bank ||
+        typeof metadata.bank !== "object")
+    )
+      return null;
+    return { setup, main: message.main, metadata };
+  }
   return { setup, main: message.main };
 }
 
@@ -330,6 +354,17 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       const code = parseCode(message);
       if (!code || !isRunId(message.id)) return null;
       const run: RunMessage = { type: "run", id: message.id, ...code };
+      if (message.preview !== undefined) {
+        if (
+          message.preview !== true ||
+          !code.metadata ||
+          !isRunId(message.parameterRun) ||
+          code.main ||
+          code.setup
+        )
+          return null;
+        run.preview = true;
+      }
       if (isRunId(message.parameterRun)) run.parameterRun = message.parameterRun;
       if (
         isFiniteNumber(message.initialPalette) &&

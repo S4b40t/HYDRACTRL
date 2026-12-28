@@ -10,7 +10,63 @@ export function serialize(h, task) {
   return next;
 }
 // hydra-synth 1.3.29 Output.fbos, including the half not currently sampled.
+// HydraSource replaces tex during clear() and asynchronous media loads.
+// Keep the original source object used by Hydra's sandbox and invalidate late writes.
+const wrapped = new WeakSet();
+function ownSource(source) {
+  if (wrapped.has(source) || !source.tex?.destroy) return;
+  wrapped.add(source);
+  let texture = source.tex;
+  Object.defineProperty(source, "tex", {
+    configurable: true,
+    enumerable: true,
+    get: () => texture,
+    set(next) {
+      const prior = texture;
+      texture = next;
+      if (prior !== next) prior.destroy();
+    },
+  });
+  let generation = 0;
+  for (const key of [
+    "clear",
+    "init",
+    "initCam",
+    "initScreen",
+    "initImage",
+    "initVideo",
+    "initStream",
+  ]) {
+    const original = source[key];
+    if (typeof original !== "function") continue;
+    source[key] = (...args) => {
+      const token = ++generation;
+      const dropped = {};
+      return original.apply(
+        new Proxy(source, {
+          get(target, k) {
+            return token !== generation && Object.hasOwn(dropped, k) ? dropped[k] : target[k];
+          },
+          set(target, k, v) {
+            if (token === generation) target[k] = v;
+            else {
+              dropped[k] = v;
+              if (k === "tex") v.destroy();
+              if (k === "src" && v !== target.src) {
+                v?.srcObject?.getTracks?.().forEach((track) => track.stop());
+                queueMicrotask(() => v?.pause?.());
+              }
+            }
+            return true;
+          },
+        }),
+        args,
+      );
+    };
+  }
+}
 export function resetOutputs(h) {
+  for (const source of h.s ?? []) ownSource(source);
   h.hush();
   for (const output of h.o ?? [])
     for (const framebuffer of output.fbos) {

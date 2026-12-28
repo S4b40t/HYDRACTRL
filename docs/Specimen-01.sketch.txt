@@ -1,0 +1,49 @@
+// Specimen 01
+// Iris
+{
+ const host=hydractrl
+ const resolve=m=>({zoom:1.5,damping:0.65,...m.bank.biotech.instruments[m.instrument],...m.scene.biotech.overrides})
+ let config=resolve(host.metadata.snapshot())
+ const define=(id,name,min,max,initial,unit,kind='continuous',eligible=true,aliases=[])=>host.parameters.define({id,name,min,max,default:initial,unit,kind,eligible,aliases,takeover:true})
+ const zoom=define('zoom','Scale',0.25,4,config.zoom,'×')
+ const angle=define('turn','Rotation',0,360,0,'degrees','circular')
+ const pan=define('position','Position',-1,1,0,'width','bipolar')
+ const density=define('density','Density',3,12,6,'sides','discrete')
+ const memory=define('memory','Memory',0,0.97,0.83,'ratio')
+ const light=define('light','Luminosity',0,1,0.55,'ratio')
+ const pulse=define('pulse','Pulse',0,1,0,'gate','momentary',false)
+ const react=define('react','REACT',0,1,1,'ratio')
+ const audio=define('audio-mod','Light MOD',0,1,0.65,'ratio','continuous',true,['Light AR'])
+ const tempo=define('tempo-mod','Scale MOD',0,1,0.48,'ratio')
+ const free=define('free-mod','Rotation MOD',0,1,0.5,'ratio')
+ const palette=define('palette','Palette',0,127,0,'index','discrete')
+ const colors=hydractrlPalette(palette,'phosphor',Array.from({length:32},(_,i)=>['Iris '+i,['#42fae1','#ef439f']]))
+ let follow=0,x=0,v=0,last=-1,pulseAt=-10,held=false
+ function frame(){
+ const {elapsed,grid}=host.clock.read()
+ if(elapsed===last)return
+ const dt=Math.max(0,Math.min(0.03,elapsed-last));last=elapsed
+ if(pulse()>0.5&&!held)pulseAt=elapsed
+ held=pulse()>0.5
+ follow+=((a?.fft?.[0]||0)-follow)*(1-Math.exp(-dt*12))
+ const target=Math.cos(grid*Math.PI)+Math.exp(-8*(elapsed-pulseAt))
+ v+=dt*(100*(target-x)-20*config.damping*v);x+=dt*v
+ }
+ const state=()=>({damping:config.damping,zoom:zoom(),follow,x,elapsed:host.clock.read().elapsed})
+ host.connect({
+ resolve,monitor:state,
+ validate(m){const d=resolve(m).damping;if(!Number.isFinite(d)||d<0.05||d>2)throw Error('Damping out of range')},
+ preview(m){const next=resolve(m);if(next.zoom!==config.zoom)return false;config=next;return true},
+ capture:()=>({zoom:zoom(),memory:memory()}),
+ recall:values=>values
+ })
+ const rgb=i=>()=>{const custom=colors();if(custom)return custom[1][i];const hex=['#42fae1','#ef439f'][Math.floor(palette()/4)%2];return parseInt(hex.slice(i*2+1,i*2+3),16)/255}
+ osc(52,0.06,0.7).modulate(osc(9,-0.08,1.1).rotate(1.57),0.09).contrast(1.65)
+ .kaleid(()=>Math.round(density()))
+ .rotate(()=>angle()*Math.PI/180+free()*host.clock.read().elapsed*0.4)
+ .scale(()=>{frame();return zoom()*(1+tempo()*x*0.16)})
+ .scrollX(()=>pan()*0.35)
+ .color(rgb(0),rgb(1),rgb(2))
+ .brightness(()=>{frame();return (light()-0.55)*0.4+audio()*react()*follow*0.4})
+ .blend(src(o0).scale(1.009).rotate(0.007),()=>memory()).out(o0)
+}

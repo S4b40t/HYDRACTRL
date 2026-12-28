@@ -1,3 +1,4 @@
+import { normalizeControl } from "./midiControls.js";
 export const MAX_PARAMETERS = 64;
 export const MAX_PARAMETER_NAME = 80;
 export const MAX_ARTICULATION_MS = 60_000;
@@ -59,6 +60,8 @@ export function normalizeParameter(definition) {
   )
     return null;
   const extra = {};
+  const binding = normalizeControl(definition.defaultMapping, true);
+  if (binding) extra.defaultMapping = binding;
   if (typeof definition.id === "string" && definition.id.length <= MAX_PARAMETER_NAME)
     extra.id = definition.id;
   if (Array.isArray(definition.aliases))

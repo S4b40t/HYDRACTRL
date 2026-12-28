@@ -30,6 +30,31 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
   const tools = find("auto-run-checkbox").closest("label"),
     run = find("run-btn"),
     save = find("save-btn");
+  const tempo = document.createElement("button");
+  if (window.hydractrlLinkTiming?.tempo) {
+    tempo.textContent = "Tap";
+    tempo.title = "Tap twice for local tempo while Link is unsynced";
+    const bpm = document.createElement("input");
+    bpm.type = "number";
+    bpm.min = 20;
+    bpm.max = 400;
+    bpm.placeholder = "BPM";
+    bpm.style.width = "55px";
+    bpm.title = "Set local BPM (20–400)";
+    bpm.onchange = async () =>
+      report(
+        (await window.hydractrlLink.tempo(bpm.valueAsNumber))
+          ? "Local tempo set"
+          : "Invalid BPM or Link synced",
+      );
+    tempo.onclick = async () => {
+      const ok = await window.hydractrlLink.tap();
+      report(
+        ok === undefined ? "Tap again" : ok ? "Local tempo set" : "Invalid tempo or Link synced",
+      );
+    };
+    panel.firstChild.append(tempo, bpm);
+  }
   const originals = [run.innerHTML, save.innerHTML];
   const service = configuration(store, localStorage, library);
   const histories = new Map();
@@ -41,10 +66,11 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
   }
   function attempt(fn) {
     return async () => {
+      const origin = doc;
       try {
         await fn();
       } catch (error) {
-        report(error.message);
+        if (origin === doc || origin?.key === doc?.key) report(error.message);
       }
     };
   }
@@ -218,8 +244,9 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
       );
       if (live) {
         if (!preview) throw Error("Preview unavailable. No restart performed.");
-        await preview(next, doc, contexts.get());
-        report("Applied to " + contexts.focused().toUpperCase());
+        const lane = contexts.get();
+        await preview(next, doc, lane);
+        report("Applied to " + lane.id.toUpperCase());
       }
     });
   apply.onclick = action(false, true);
@@ -243,7 +270,7 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
     (e) => {
       if (!active || !(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
-      if (!["enter", "s", "f"].includes(k)) return;
+      if (!["enter", "s", "f"].includes(k) || (e.key === "Enter" && e.isComposing)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (k === "f") {

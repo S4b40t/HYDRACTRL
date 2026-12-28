@@ -15,6 +15,7 @@
  *   tagged with the id of the run that produced it; a sketch this output
  *   already ran as that run is not run twice.
  */
+import { validateExecution } from "./adapters.js";
 import {
   applySketchParameters,
   checkSketchSyntax,
@@ -24,6 +25,7 @@ import {
 
 /** How many run ids to remember for skipping their broadcasts. */
 export const REMEMBERED_RUNS = 32;
+
 const paletteTransitions = new WeakSet();
 export const isPaletteTransition = (hydra) => paletteTransitions.has(hydra);
 
@@ -32,6 +34,7 @@ function normalize(sketch) {
     setup: typeof sketch?.setup === "string" ? sketch.setup : "",
     main: typeof sketch?.main === "string" ? sketch.main : "",
   };
+  if (sketch?.metadata) code.metadata = sketch.metadata;
   if (sketch?.parameterRun) code.parameterRun = sketch.parameterRun;
   if (sketch?.bandRanges !== undefined) code.bandRanges = sketch.bandRanges;
   if (Number.isFinite(sketch?.initialPalette)) code.initialPalette = sketch.initialPalette;
@@ -46,7 +49,7 @@ export async function runWithRecovery(
   execute = executeSketch,
   checkSyntax = checkSketchSyntax,
 ) {
-  const syntaxError = checkSyntax(sketch);
+  const syntaxError = checkSyntax(sketch) || validateExecution(sketch.metadata);
   if (syntaxError) return { success: false, message: syntaxError };
   const previous = readSketchParameters(hydra);
   if (sketch.initialPalette !== undefined) paletteTransitions.add(hydra);

@@ -46,6 +46,10 @@ test("A1 A2 atomic restart and alias", () => {
   const m = createParameterMappings({ read: () => new Map(c.data.banks[3].slots[0].midi) });
   m.activate("r", {}, [{ name: "MOD", min: 0, max: 1, default: 0 }]);
   expect(m.rows()[0].binding).toEqual(binding);
+  const midi = createParameterMappings({ read: () => new Map([["AR", binding]]), onChange() {} });
+  midi.activate("r", {}, [{ name: "MOD", min: 0, max: 1, default: 0, takeover: false }]);
+  midi.dispatch({ ...binding, value: 127 });
+  expect(midi.getValue("MOD")).toBe(1);
 });
 test("A3 identities and conflicts", () => {
   const a = fixture(),
@@ -83,4 +87,44 @@ test("A4 preflight, stale and failed commit", () => {
   expect(openCollection(store).data).toEqual(c.data);
   raw = JSON.stringify(fixture());
   expect(() => c.save(fixture())).toThrow("changed");
+});
+test("A3 transitive local dependencies and reference remap", () => {
+  const c = fixture(),
+    src = c.banks[3],
+    s = src.slots[0];
+  src.metadata.biotech.instruments.a.dependencies = ["b"];
+  expect(() => normalizeCollection(c)).toThrow("dependency");
+  src.metadata.biotech.instruments.b = { x: 3 };
+  s.metadata.presets[0].sceneId = s.id;
+  const copied = transfer(c, c, 3, 0, [[15, 2]]).banks[0];
+  expect(copied.slots[0].metadata.presets[0].sceneId).toBe(copied.slots[0].id);
+  expect(copied.metadata.biotech.instruments.b.x).toBe(3);
+});
+test("stable ID priority, unique alias and fallback MIDI mapping", () => {
+  const d = {
+    name: "Level MOD",
+    aliases: ["Amount"],
+    id: "gain",
+    defaultMapping: binding,
+    min: 0,
+    max: 1,
+    default: 0,
+  };
+  const cc = (n) => ({ ...binding, number: n });
+  for (const [saved, number] of [
+    [
+      [
+        ["gain", cc(8)],
+        ["Amount", cc(9)],
+        ["Level MOD", cc(10)],
+      ],
+      8,
+    ],
+    [[["Amount", cc(9)]], 9],
+    [[], 7],
+  ]) {
+    const m = createParameterMappings({ read: () => new Map(saved) });
+    m.activate("r", {}, [d]);
+    expect(m.rows()[0].binding.number).toBe(number);
+  }
 });

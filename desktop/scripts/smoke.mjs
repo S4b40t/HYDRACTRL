@@ -236,7 +236,8 @@ async function main() {
       "BrowserWindow.getAllWindows().filter((w) => !w.webContents.isOffscreen()).sort((a, b) => a.id - b.id)[0]";
     const SETTINGS_WINDOW =
       'BrowserWindow.getAllWindows().find((w) => w.getTitle() === "HYDRACTRL Settings")';
-    const OUTPUT_WINDOW = "BrowserWindow.getAllWindows().find((w) => w.webContents.isOffscreen())";
+    const OUTPUT_WINDOW =
+      'BrowserWindow.getAllWindows().find((w) => w.webContents.isOffscreen()&&!w.webContents.getURL().includes("outputId=b"))';
     const inWindow = (finder, name, code) =>
       inMain(
         `const w = ${finder}; if (!w) throw new Error("no ${name} window"); return w.webContents.executeJavaScript(${JSON.stringify(code)});`,
@@ -319,6 +320,16 @@ async function main() {
     if (!ready) throw new Error("interface did not load");
     await sleep(1000);
 
+    if (flag("--biotech") && !noGpu) {
+      const fixture = readFileSync(join(desktopDir, "../docs/Specimen-01.json"), "utf8");
+      await inMainWindow(
+        'localStorage.setItem("hydractrl-collection-v2",' + JSON.stringify(fixture) + ");true",
+      );
+      await inMain("const w=" + MAIN_WINDOW + ";w.reload();return true");
+      await sleep(1200);
+      for (let n = 0; n < 100 && !(await inMainWindow(readyProbe).catch(() => false)); n++)
+        await sleep(200);
+    }
     const state = await getState();
     check(
       "server ready",
@@ -432,6 +443,91 @@ async function main() {
           error.length > 0 && (await outputSketch()) === "osc(7, 0.1, 1.2).out()",
           error.split("\n")[0],
         );
+      }
+      if (flag("--biotech") && mirrored?.active) {
+        const outputB =
+          'BrowserWindow.getAllWindows().find(w=>w.webContents.isOffscreen()&&w.webContents.getURL().includes("outputId=b"))';
+        const readB = () => inWindow(outputB, "B", "hydractrlOutput.monitor()");
+        await inMainWindow(
+          "hydractrlDesktop.updateSettings({outputB:{enabled:true,width:640,height:360}})",
+        );
+        await inMainWindow('hydractrlDesktop.startOutput("b")');
+        for (let i = 0; i < 80 && !(await getState()).outputB?.fps; i++) await sleep(250);
+        await sleep(800);
+        const first = await inMainWindow("slotsPanel.loadSlot(0,true,0)");
+        const second = await inMainWindow(
+          'hydractrl.performance.focus("b");slotsPanel.loadSlot(1,true,0)',
+        );
+        check(
+          "Specimen A and B recall",
+          first && second,
+          JSON.stringify((await getState()).outputB),
+        );
+        const beforeB = await readB();
+        await inMainWindow(`hydractrl.performance.focus("a");document.querySelector('.editor-tabs button:last-child').click();
+ const view=document.querySelector(".metadata-panel .cm-content").cmView.rootView.view
+ view.dispatch({changes:{from:0,to:view.state.doc.length,insert:'{"zoom":1.8,"damping":0.32}'}})
+ Array.from(document.querySelectorAll(".metadata-panel button")).find(b=>b.textContent==="Save & Apply").click();true`);
+        await sleep(1100);
+        console.log(
+          "Preview result",
+          await inMainWindow("document.querySelector('.metadata-panel output').textContent"),
+        );
+        const afterA = await inOutput("hydractrlOutput.monitor()"),
+          afterB = await readB();
+        check(
+          "M4 shared save, targeted preview and continuous B",
+          afterA?.damping === 0.32 &&
+            afterA?.zoom === 1.8 &&
+            afterB?.damping === 0.65 &&
+            afterB?.zoom === 2.4 &&
+            afterB.elapsed > beforeB.elapsed,
+          JSON.stringify({ beforeB, afterA, afterB }),
+        );
+        await inMainWindow(
+          'document.querySelector("[data-tab=main]").click();slotsPanel.loadSlot(1,true,0)',
+        );
+        check("M4 fresh recall", await inOutput("hydractrlOutput.monitor()?.damping===0.32"));
+        await runInEditor(
+          'hydractrl.runtime.onDispose(()=>globalThis.failedDisposed=true); midiParam("Partial",{min:0,max:1,default:0});await new Promise(resolve=>setTimeout(resolve,250));throw Error("review failure")',
+        );
+        await inMainWindow('hydractrl.performance.focus("b")');
+        for (
+          let i = 0;
+          i < 40 &&
+          !(await inOutput(
+            "Boolean(window.failedDisposed&&hydractrlOutput.monitor()?.damping===0.32)",
+          ));
+          i++
+        )
+          await sleep(100);
+        check(
+          "B3 delayed failure with focus B restores A and disposes failed run",
+          (await inOutput(
+            "Boolean(window.failedDisposed&&hydractrlOutput.monitor()?.damping===0.32)",
+          )) && (await readB())?.damping === 0.65,
+        );
+        await inMainWindow(`(()=>{
+ document.querySelector('.editor-tabs button:last-child').click()
+ const v=document.querySelector('.metadata-panel .cm-content').cmView.rootView.view
+ v.dispatch({changes:{from:0,to:v.state.doc.length,insert:'{"damping":1,"damping":2}'}})
+ document.querySelector('#save-btn').click()
+ hydractrl.performance.focus("a")
+ return true
+ })()`);
+        const recovered = await inMainWindow(
+          `[hydractrl.performance.getFocusedOutput(),document.querySelector('.metadata-panel .cm-content').innerText,document.querySelector('.metadata-panel output').textContent,JSON.parse(localStorage.getItem("hydractrl-collection-v2")).banks[0].metadata.biotech.instruments.iris.damping]`,
+        );
+        check(
+          "C2 draft follows shared instrument across focus",
+          recovered[0] === "a" &&
+            recovered[1] === '{"damping":1,"damping":2}' &&
+            recovered[3] === 0.32,
+          JSON.stringify(recovered),
+        );
+        await inMainWindow('document.querySelector("[data-tab=main]").click();true');
+        await inMainWindow('hydractrlDesktop.stopOutput("b")');
+        await inMainWindow("hydractrlDesktop.updateSettings({outputB:{enabled:false}})");
       }
       await inMainWindow("window.hydractrlDesktop.stopOutput()");
       await sleep(500);

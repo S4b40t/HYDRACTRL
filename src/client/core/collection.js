@@ -35,7 +35,11 @@ export function normalizeCollection(input, syntax = true) {
   function identify(item) {
     if (c.version === 1) item.id ??= uuid();
     requireValid(
-      typeof item.id === "string" && item.id.trim() && !ids.has(item.id),
+      typeof item.id === "string" &&
+        item.id.length <= 64 &&
+        item.id.trim() &&
+        item.id !== "collection" &&
+        !ids.has(item.id),
       "Missing or duplicate ID " + item.id,
     );
     ids.add(item.id);
@@ -68,11 +72,21 @@ export function normalizeCollection(input, syntax = true) {
   indexed(c.banks, "bankIndex", 4);
   for (const bank of c.banks) {
     const bio = metadata(bank).biotech;
-    const defs = bio?.instruments ?? {};
+    const defs = bio?.instruments === undefined ? {} : bio.instruments;
     requireValid(record(defs) && Object.values(defs).every(record), "Invalid instruments");
+    for (const def of Object.values(defs)) {
+      if (def.dependencies !== undefined)
+        requireValid(
+          Array.isArray(def.dependencies) &&
+            def.dependencies.every((k) => typeof k === "string" && Object.hasOwn(defs, k)),
+          "Missing local instrument dependency",
+        );
+    }
     indexed(bank.slots, "slotIndex", 16);
     for (const slot of bank.slots) {
       const m = metadata(slot);
+      if (m.biotech?.overrides !== undefined)
+        requireValid(record(m.biotech.overrides), "Invalid scene overrides");
       const key = m.biotech?.instrument;
       if (key !== undefined)
         requireValid(
@@ -128,37 +142,58 @@ export function transfer(current, source, from, to, indices, mode = "duplicate")
     return normalizeCollection(next);
   }
   const selected = indices.map(([i, j]) => ({ ...structuredClone(scene(src, i)), slotIndex: j }));
-  const remap = new Map();
+  const remap = new Map(),
+    copied = new Set();
   for (const s of selected) {
     requireValid(!scene(dest, s.slotIndex), "Destination occupied " + s.slotIndex);
     if (mode === "duplicate")
       for (const item of [s, ...(s.metadata.presets ?? [])]) remap.set(item.id, uuid());
     const key = s.metadata.biotech?.instrument;
-    if (key) {
-      dest.metadata.biotech ??= { version: src.metadata.biotech.version };
-      const library = dest.metadata.biotech;
-      library.instruments ??= {};
-      const defs = library.instruments;
-      const definition = src.metadata.biotech.instruments[key];
-      if (Object.hasOwn(defs, key))
+    if (key) copyDefinition(key);
+  }
+  function copyDefinition(key) {
+    if (copied.has(key)) return;
+    copied.add(key);
+    dest.metadata.biotech ??= { version: src.metadata.biotech.version };
+    const library = dest.metadata.biotech;
+    for (const field of ["version", "library"]) {
+      const expected = src.metadata.biotech[field];
+      if (expected !== undefined) {
         requireValid(
-          JSON.stringify(defs[key]) === JSON.stringify(definition),
-          "Instrument conflict: " + key,
+          library[field] === undefined || library[field] === expected,
+          "Library conflict: " + field,
         );
-      else
-        Object.defineProperty(defs, key, {
-          enumerable: true,
-          writable: true,
-          configurable: true,
-          value: structuredClone(definition),
-        });
+        library[field] = expected;
+      }
     }
+    library.instruments ??= {};
+    const defs = library.instruments;
+    const definition = src.metadata.biotech.instruments[key];
+    if (Object.hasOwn(defs, key))
+      requireValid(
+        JSON.stringify(defs[key]) === JSON.stringify(definition),
+        "Instrument conflict: " + key,
+      );
+    else
+      Object.defineProperty(defs, key, {
+        enumerable: true,
+        writable: true,
+        configurable: true,
+        value: structuredClone(definition),
+      });
+    for (const dependency of definition.dependencies ?? []) copyDefinition(dependency);
   }
   if (mode === "move")
     next.banks[from].slots = next.banks[from].slots.filter(
       (s) => !indices.some(([i]) => s.slotIndex === i),
     );
-  dest.slots.push(...JSON.parse(JSON.stringify(selected), (_, v) => remap.get(v) ?? v));
+  for (const slot of selected) {
+    slot.id = remap.get(slot.id) ?? slot.id;
+    slot.metadata = JSON.parse(JSON.stringify(slot.metadata), (k, v) =>
+      k === "instrument" || k === "name" ? v : (remap.get(v) ?? v),
+    );
+    dest.slots.push(slot);
+  }
   return normalizeCollection(next);
 }
 const pattern =
