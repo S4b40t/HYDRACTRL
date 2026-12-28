@@ -95,11 +95,16 @@ export function installLinkClient(target, bridge = target.hydractrlLinkTiming) {
   const { read } = reader;
   let timer;
   let disposed = false;
+  let lastTap;
   const api = Object.freeze({
-    read() {
-      const { beat, phase, normalizedPhase, bpm, quantum, peers, status, synced } = read();
-      return { beat, phase, normalizedPhase, bpm, quantum, peers, status, synced };
+    tempo: (bpm) => bridge.tempo?.(bpm),
+    tap() {
+      const t = now();
+      const bpm = 60000000 / (t - lastTap);
+      lastTap = t;
+      if (Number.isFinite(bpm)) return bridge.tempo?.(bpm);
     },
+    read,
     /** Beat-synchronous envelope from 1 to 0 over width beats. */
     pulse(width = 0.25) {
       const span = Number.isFinite(width) && width > 0 ? Math.min(1, width) : 0.25;

@@ -41,6 +41,7 @@ export function linkSenderRole(
 
 export function registerLinkIpc({ ipcMain, getWindows, service, configure, clipboard, appInfo }) {
   const role = (event) => linkSenderRole(event, getWindows());
+  ipcMain.handle("link:tempo", (event, bpm) => role(event) === "editor" && service.tempo(bpm));
   ipcMain.handle(LINK_IPC.snapshot, (event) => {
     const caller = role(event);
     return caller === "editor" || caller === "primary" ? service.snapshot() : null;

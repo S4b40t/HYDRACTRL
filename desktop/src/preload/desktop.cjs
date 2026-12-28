@@ -23,7 +23,7 @@ if (location.protocol === "file:" || location.pathname === "/preferences/setting
   });
 } else {
   contextBridge.exposeInMainWorld("hydractrlLinkTiming", {
-    snapshot: () => ipcRenderer.invoke("link:snapshot"),
+    snapshot: () => ipcRenderer.invoke("link:snapshot"),tempo:bpm=>ipcRenderer.invoke("link:tempo",bpm),
   });
 }
 

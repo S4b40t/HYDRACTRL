@@ -56,7 +56,12 @@ export function createLinkService({
     const reset =
       (synced && state !== "synced") || anchor.quantum !== quantum || (synced && expired);
     const phase = synced ? event.timing.phase : undefined;
-    anchor = anchorLink(anchor, event.receivedUs, { bpm, quantum, phase, reset });
+    anchor = anchorLink(anchor, event.receivedUs, {
+      bpm: synced ? bpm : anchor.bpm,
+      quantum,
+      phase,
+      reset,
+    });
     state = synced ? "synced" : "local";
     sample = {
       bpm,
@@ -169,5 +174,11 @@ export function createLinkService({
     return closeHelper();
   }
 
-  return { configure, snapshot, diagnostics, setSuspended, stop };
+  function tempo(bpm) {
+    if (snapshot().state === "synced" || !Number.isFinite(bpm) || bpm < 20 || bpm > 400)
+      return false;
+    anchor = anchorLink(anchor, now(), { bpm, quantum: anchor.quantum });
+    return true;
+  }
+  return { configure, snapshot, diagnostics, setSuspended, stop, tempo };
 }
