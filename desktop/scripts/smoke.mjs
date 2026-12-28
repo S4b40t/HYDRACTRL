@@ -399,6 +399,10 @@ async function main() {
     );
 
     if (expectAvailable) {
+      if (flag("--biotech"))
+        await inMainWindow(
+          "hydractrlDesktop.updateSettings({output:{width:1280,height:720,frameRate:60}})",
+        );
       const started = await inMainWindow("window.hydractrlDesktop.startOutput()");
       let running = null;
       for (let i = 0; i < 40; i++) {
@@ -576,6 +580,61 @@ async function main() {
           await inMainWindow(
             'Array.from(document.querySelectorAll(".mod-controls button")).some(b=>b.textContent.includes("Position"))',
           ),
+        );
+        const modUI = (body) =>
+          inMainWindow(
+            `(()=>{const panel=document.querySelector(".mod-panel"),enable=panel.querySelector(".mod-enable"),target=()=>Array.from(panel.querySelectorAll(".targets button")).find(b=>b.textContent.includes("Memory")),click=name=>Array.from(panel.querySelectorAll("button")).find(b=>b.textContent===name).click(),status=()=>panel.querySelector("pre").textContent; ${body}})()`,
+          );
+        check(
+          "Memory is eligible without a knob",
+          await modUI(
+            'target().click();return enable.textContent==="Create modulation" && panel.querySelectorAll(".targets button").length===3',
+          ),
+        );
+        await modUI('enable.click();click("Glide");return true');
+        await sleep(500);
+        check(
+          "Created configuration stays off",
+          await modUI(
+            'return status()==="Disabled"&&enable.textContent==="Enable"&&!panel.querySelector(".inline-toggle")',
+          ),
+        );
+        await modUI("enable.click();return true");
+        await sleep(700);
+        check(
+          "Memory active with unity multiplier",
+          await modUI(
+            'return status().includes("3 active")&&panel.querySelector("small").textContent.includes("Amount only")',
+          ),
+          JSON.stringify(
+            await modUI(
+              'return [status(),panel.querySelector("output").textContent,panel.querySelector("small").textContent]',
+            ),
+          ),
+        );
+        await modUI(
+          'panel.querySelector(".fields + div select").value="Scene";click("Save");return true',
+        );
+        await inMainWindow("slotsPanel.loadSlot(0,true,0)");
+        await sleep(750);
+        check(
+          "Memory retained on scene recall",
+          await modUI(
+            'target().click();return enable.textContent==="Disable"&&panel.querySelector("small").textContent.includes("Glide")',
+          ),
+        );
+        await modUI("enable.click();return true");
+        await sleep(500);
+        check(
+          "Disable returns Memory to manual",
+          await modUI(
+            'return status()==="Disabled"&&panel.querySelector(".readings span:last-child b").textContent==="0.830"',
+          ),
+        );
+        await modUI('click("Restore Inherited");return true');
+        check(
+          "Removed configuration remains eligible",
+          await modUI('return enable.textContent==="Create modulation"'),
         );
         await inMainWindow(
           'document.querySelector(".mod-controls button:nth-of-type(2)").click();true',
