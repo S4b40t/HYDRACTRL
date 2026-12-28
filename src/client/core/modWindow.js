@@ -9,15 +9,16 @@ export function fitFrame(frame, w, h) {
     top: clamp(frame.top, 0, h - height),
   };
 }
-export function modWindow(box, header, detach) {
-  const key = "hydractrl-mod-frame-v1";
+export function modWindow(box, header, detach, presets = false) {
+  const key = presets ? "hydractrl-presets-frame-v1" : "hydractrl-mod-frame-v1";
   let frame = {
-      left: innerWidth - 488,
+      left: presets ? Math.max(8, innerWidth - 970) : innerWidth - 488,
       top: 48,
       width: 464,
-      height: Math.min(790, innerHeight - 80),
+      height: Math.min(presets ? 590 : 790, innerHeight - 80),
     },
     popup,
+    watch,
     drag;
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -57,16 +58,26 @@ export function modWindow(box, header, detach) {
     drag = null;
     persist();
   };
+  box.addEventListener(
+    "pointerdown",
+    () => {
+      if (popup) return;
+      for (const el of document.querySelectorAll(".mod-panel,.bt-presets"))
+        el.style.zIndex = el === box ? "1202" : "1201";
+    },
+    true,
+  );
   function dock() {
     if (!popup) return;
     const child = popup;
+    clearInterval(watch);
     popup = null;
     document.body.append(box);
     box.classList.remove("floating");
     detach.textContent = "Detach";
     place();
     persist();
-    if (!child.closed) child.close();
+    if (child.closed === false) child.close();
   }
   detach.onclick = () => {
     if (popup) {
@@ -76,7 +87,7 @@ export function modWindow(box, header, detach) {
     remember();
     const child = window.open(
       "",
-      "Modulation",
+      presets ? "Presets" : "Modulation",
       "width=" + Math.round(frame.width) + ",height=" + Math.round(frame.height) + ",resizable=yes",
     );
     if (!child) {
@@ -84,7 +95,7 @@ export function modWindow(box, header, detach) {
       return;
     }
     popup = child;
-    child.document.title = "HYDRACTRL · MOD";
+    child.document.title = presets ? "HYDRACTRL · Presets" : "HYDRACTRL · MOD";
     child.document.body.style.cssText = "margin:0;background:#191d23";
     child.document.body.append(box);
     box.classList.add("floating");
@@ -97,16 +108,21 @@ export function modWindow(box, header, detach) {
       }
     };
     child.addEventListener("resize", size);
-    child.addEventListener("beforeunload", () => {
-      if (popup === child) {
-        popup = null;
-        document.body.append(box);
-        box.classList.remove("floating");
-        detach.textContent = "Detach";
-        place();
-        persist();
-      }
-    });
+    const recover = () => {
+      if (popup !== child) return;
+      clearInterval(watch);
+      popup = null;
+      document.body.append(box);
+      box.classList.remove("floating");
+      detach.textContent = "Detach";
+      place();
+      persist();
+    };
+    child.addEventListener("beforeunload", recover, { once: true });
+    child.addEventListener("pagehide", recover, { once: true });
+    watch = setInterval(() => {
+      if (child.closed) recover();
+    }, 300);
   };
   window.addEventListener("pagehide", dock);
   place();

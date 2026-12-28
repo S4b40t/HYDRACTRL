@@ -931,7 +931,8 @@ async function init() {
       getPresetName: () => {
         const l = performanceContexts.get();
         return (
-          choices(l.running?.metadata?.scene).find((p) => p.id === l.presetId)?.name ?? "Initial"
+          choices(snapshot(collection().data, l.slot, l.id).scene).find((p) => p.id === l.presetId)
+            ?.name ?? "Unsaved values"
         );
       },
       applyPreset: async (p, value) => {
@@ -1006,6 +1007,7 @@ async function init() {
         events,
         send: sendControl,
       });
+    collection().subscribe(() => queueMicrotask(slotsPanel.updateNavigation));
     events.on("preset:change", slotsPanel.updateNavigation);
     events.on("sketch:run", slotsPanel.updateNavigation);
     colorControls = createColorControls({

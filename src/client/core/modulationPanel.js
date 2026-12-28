@@ -2,7 +2,7 @@ import { scene } from "./collection.js";
 import { snapshot } from "./library.js";
 import { modWindow } from "./modWindow.js";
 import { compatible, detectors, normalizeMod, repeat, waves } from "./modulation.js";
-import { resolveMod } from "./modulationRack.js";
+import { resolveMod, restoredMod, sameMod } from "./modulationRack.js";
 import { motionControls, motionName } from "./motionChoices.js";
 export function modulationPanel({ store, contexts, events, send }) {
   const open = document.createElement("button");
@@ -104,6 +104,44 @@ export function modulationPanel({ store, contexts, events, send }) {
     }
     return instrument;
   }
+  const drafts = new Map();
+  const marker = document.createElement("small");
+  marker.style.cssText = "display:block;color:#ffcb82;font-weight:600";
+  header.parentNode.append(marker);
+  function laneDrafts() {
+    const lane = contexts.get();
+    if (drafts.get(lane.id)?.run !== lane.running?.parameterRun)
+      drafts.set(lane.id, { run: lane.running?.parameterRun, items: new Map() });
+    return drafts.get(lane.id).items;
+  }
+  function paintDrafts() {
+    const records = laneDrafts();
+    marker.textContent =
+      selected && records.has(selected.id)
+        ? "Unsaved · Output " +
+          contexts.get().id.toUpperCase() +
+          " · " +
+          selected.name +
+          " → " +
+          records.get(selected.id).scope
+        : "";
+    open.textContent = records.size ? "MOD *" : "MOD";
+  }
+  function track() {
+    if (!selected) return;
+    const records = laneDrafts();
+    let baseline;
+    try {
+      baseline = layer(store.data)?.modulation?.[selected.id];
+    } catch {}
+    if (sameMod(selected.config, baseline ?? selected.saved, selected)) records.delete(selected.id);
+    else records.set(selected.id, { scope: scope.value, config: selected.config });
+    paintDrafts();
+    list();
+  }
+  scope.onchange = () => {
+    if (selected && laneDrafts().has(selected.id)) track();
+  };
   function save(remove) {
     try {
       const data = structuredClone(store.data),
@@ -128,6 +166,9 @@ export function modulationPanel({ store, contexts, events, send }) {
       lane.running.metadata = meta;
       contexts.save(lane);
       selected.saved = effective;
+      laneDrafts().delete(selected.id);
+      paintDrafts();
+      list();
       report(
         !remove && effective !== target.modulation[selected.id]
           ? "Saved · shadowed by a higher layer"
@@ -172,6 +213,7 @@ export function modulationPanel({ store, contexts, events, send }) {
       }
       config = normalizeMod(next, selected);
       selected.config = config;
+      track();
       command("configure", { config }).catch(report);
       renderFields();
       list();
@@ -321,6 +363,8 @@ export function modulationPanel({ store, contexts, events, send }) {
   }
   function select(item) {
     selected = item;
+    scope.value = laneDrafts().get(item.id)?.scope ?? scope.value;
+    paintDrafts();
     clearReadings();
     config = normalizeMod(item.config ?? { enabled: false, amount: 0.1 }, item);
     original = structuredClone(config);
@@ -344,6 +388,8 @@ export function modulationPanel({ store, contexts, events, send }) {
         item.name +
         " · " +
         (item.config?.enabled === false ? "Disabled" : (item.config?.source ?? "Off"));
+      const pending = laneDrafts().get(item.id);
+      if (pending) b.textContent += " * → " + pending.scope;
       b.setAttribute("aria-pressed", String(item === selected));
       b.onclick = () => select(item);
       targets.append(b);
@@ -352,7 +398,8 @@ export function modulationPanel({ store, contexts, events, send }) {
   filter.onchange = list;
   reset.onclick = () => {
     if (selected) {
-      selected.config = selected.saved;
+      laneDrafts().delete(selected.id);
+      selected.config = restoredMod(selected.saved);
       select(selected);
       command("configure", { config: selected.config }).catch(report);
     }
@@ -371,8 +418,9 @@ export function modulationPanel({ store, contexts, events, send }) {
     command("configure", { config: compareMode ? original : config }).catch(report);
   };
   async function refresh() {
-    if (box.hidden) return;
     const seq = ++revision;
+    paintDrafts();
+    if (box.hidden) return;
     const lane = contexts.get();
     run = lane.running?.parameterRun;
     clearReadings();
@@ -382,6 +430,7 @@ export function modulationPanel({ store, contexts, events, send }) {
       "MOD · " + lane.id.toUpperCase() + " · " + (lane.running?.metadata?.scene?.name ?? "Scene");
     items = [];
     selected = null;
+    paintDrafts();
     enable.disabled = true;
     footer.querySelector("button").disabled = true;
     bypass.disabled = true;
@@ -396,7 +445,12 @@ export function modulationPanel({ store, contexts, events, send }) {
         report("No modulation descriptors in this sketch");
         return;
       }
-      for (const item of items) item.saved = resolveMod(lane.running.metadata ?? {}, item);
+      const records = laneDrafts();
+      for (const item of items) {
+        item.saved = resolveMod(lane.running.metadata ?? {}, item);
+        const pending = records.get(item.id);
+        if (pending && !sameMod(pending.config, item.config, item)) records.delete(item.id);
+      }
       select(items[0]);
     } catch (e) {
       report(e);
@@ -472,6 +526,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   }
   setInterval(monitor, 40);
   open.onclick = () => {
+    if (!box.hidden) dock();
     box.hidden = !box.hidden;
     if (!box.hidden) refresh();
   };

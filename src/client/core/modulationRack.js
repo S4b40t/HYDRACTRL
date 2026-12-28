@@ -1,4 +1,14 @@
 import { intensity, normalizeMod, processor } from "./modulation.js";
+export function sameMod(a, b, d) {
+  if (!a || !b) return !a && !b;
+  const normalized = (c) => normalizeMod({ order: "Curve first", bipolar: false, ...c }, d);
+  const left = normalized(a),
+    right = normalized(b);
+  return Object.keys({ ...left, ...right }).every((k) => left[k] === right[k]);
+}
+export function restoredMod(saved) {
+  return saved == null ? undefined : { ...saved, enabled: saved.enabled ?? true };
+}
 export function modulationEligible(d) {
   if (d.modulationEligible !== undefined) return d.modulationEligible === true;
   return Boolean(d.modId || d.modulation);
