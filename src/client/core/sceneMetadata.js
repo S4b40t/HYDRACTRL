@@ -14,10 +14,13 @@ export function readSceneHeader(code) {
 export function describeSceneBank(bank, readSlot) {
   const names = new Map();
   const scenes = Array.from({ length: 16 }, (_, slot) => {
-    const { code, thumbnail } = readSlot(slot);
+    const { code, thumbnail, name: explicit } = readSlot(slot);
     const header = readSceneHeader(code);
     if (header.bank) names.set(header.bank, (names.get(header.bank) || 0) + 1);
-    return { name: header.scene || `Scene ${slot + 1}`, thumbnail: code ? thumbnail : null };
+    return {
+      name: explicit || header.scene || `Scene ${slot + 1}`,
+      thumbnail: code ? thumbnail : null,
+    };
   });
   let name = `Bank ${bank + 1}`;
   let most = 0;
@@ -26,5 +29,5 @@ export function describeSceneBank(bank, readSlot) {
     name = candidate;
     most = count;
   }
-  return { name, scenes };
+  return { name: readSlot(0).bankName || name, scenes };
 }

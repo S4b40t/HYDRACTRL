@@ -58,7 +58,14 @@ export function normalizeParameter(definition) {
     typeof takeover !== "boolean"
   )
     return null;
-  return { name, min, max, default: initial, attack, release, curve, takeover };
+  const extra = {};
+  if (typeof definition.id === "string" && definition.id.length <= MAX_PARAMETER_NAME)
+    extra.id = definition.id;
+  if (Array.isArray(definition.aliases))
+    extra.aliases = definition.aliases
+      .filter((a) => typeof a === "string" && a.length <= MAX_PARAMETER_NAME)
+      .slice(0, 16);
+  return { name, min, max, default: initial, attack, release, curve, takeover, ...extra };
 }
 
 export function scaleParameter(definition, cc) {

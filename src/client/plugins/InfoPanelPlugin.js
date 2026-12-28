@@ -3,7 +3,7 @@
  *
  * Shows app information, the keyboard shortcut reference and the
  * "show on startup" preference. On phones it doubles as the landing screen
- * with a big "load random scenes" button.
+ * for the performance interface.
  *
  * Exposes `window.showInfoPanel` / `window.hideInfoPanel` because the stats
  * panel's info button (and legacy code) calls them.
@@ -125,7 +125,7 @@ export function createInfoPanelPlugin() {
         const websiteLink = `<a href="${WEBSITE_URL}" target="_blank" rel="noopener" style="${linkStyle}">hydractrl.d17e.dev</a>`;
         const aboutText = document.createElement("p");
         if (isMobile) {
-          aboutText.innerHTML = `This app is designed for bigger screens, but you can play around here by loading random clips (tap the dice 🎲). For the full experience, open it on a computer or tablet. See ${websiteLink} for more info.`;
+          aboutText.innerHTML = `This app is designed for bigger screens. For the full experience, open it on a computer or tablet. See ${websiteLink} for more info.`;
         } else {
           // Inside the desktop app there's no need to advertise the desktop app
           const moreInfo = window.hydractrlDesktop
@@ -169,33 +169,6 @@ export function createInfoPanelPlugin() {
         });
         feedbackRow.append(feedbackButton);
         aboutSection.appendChild(feedbackRow);
-
-        // Add big dice button for mobile
-        if (isMobile) {
-          const mobileDiceButton = document.createElement("button");
-          mobileDiceButton.className = "mobile-dice-button";
-          mobileDiceButton.innerHTML = "🎲 Load Random Scenes";
-          mobileDiceButton.style.fontSize = "16px";
-          mobileDiceButton.style.padding = "12px 24px";
-          mobileDiceButton.style.margin = "10px 0";
-          mobileDiceButton.style.backgroundColor = "var(--color-perf-medium)";
-          mobileDiceButton.style.color = "white";
-          mobileDiceButton.style.border = "none";
-          mobileDiceButton.style.borderRadius = "6px";
-          mobileDiceButton.style.cursor = "pointer";
-          mobileDiceButton.style.width = "100%";
-          mobileDiceButton.style.fontWeight = "bold";
-
-          mobileDiceButton.addEventListener("click", () => {
-            const slots = ctx.getPanels().slots;
-            if (slots && slots.loadRandomScenes) {
-              slots.loadRandomScenes();
-            }
-            hide();
-          });
-
-          aboutSection.appendChild(mobileDiceButton);
-        }
 
         // Keyboard shortcuts section
         const shortcutsSection = document.createElement("div");

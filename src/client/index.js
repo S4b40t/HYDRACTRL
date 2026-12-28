@@ -1,5 +1,3 @@
-import { openSetup } from "./core/setupStore.js";
-import { setupPanel } from "./core/setupPanel.js";
 import { createDocPanel } from "../DocPanel.js";
 import { createMidiManager } from "../MidiManager.js";
 import { createSlotParameterStorage, createSlotsPanel } from "../SlotsPanel.js";
@@ -15,6 +13,8 @@ import { createEventBus } from "./core/EventBus.js";
 import { createPluginHost } from "./core/PluginHost.js";
 import { createSafeStorage } from "./core/Storage.js";
 import { createAudioInputs } from "./core/audioInput.js";
+import { collection, collectionKey, normalizeCollection } from "./core/collection.js";
+import { createColorControls } from "./core/colorControls.js";
 import { createEditorTabs } from "./core/editorTabs.js";
 import { installLinkClient } from "./core/linkClient.js";
 import { setupNavigationSettings } from "./core/navigationWindow.js";
@@ -23,8 +23,9 @@ import { createPerformanceContexts } from "./core/performanceContexts.js";
 import { createPerformancePanel } from "./core/performancePanel.js";
 import { isPaletteTransition, runWithRecovery } from "./core/primaryRunner.js";
 import { createRenderLoop } from "./core/renderLoop.js";
-import { createColorControls } from "./core/colorControls.js";
 import { createSettingsWindow } from "./core/settingsWindow.js";
+import { setupPanel } from "./core/setupPanel.js";
+import { openSetup } from "./core/setupStore.js";
 import { applySketchParameters, executeSketch } from "./core/sketchRunner.js";
 import { nextUiAction } from "./core/uiCycle.js";
 import { createAbletonLinkPlugin } from "./plugins/AbletonLinkPlugin.js";
@@ -60,7 +61,7 @@ let dualEnabled = false;
 let colorControls;
 const performanceContexts = createPerformanceContexts({
   storage,
-  mappings: createSlotParameterStorage(storage),
+  mappings: createSlotParameterStorage(createSafeStorage({ backend: collection() })),
   onPalette: (id, value) => colorControls?.midi(id, value),
   onParameters: (outputId, state) => {
     if (outputId === "a") {
@@ -580,23 +581,10 @@ function loadCode(editor) {
 
 // Check if any scenes are stored in localStorage and import default bank if none
 async function importDefaultScenesIfEmpty() {
-  // Check if any scenes exist in localStorage
-  let hasSavedScenes = false;
-  const STORAGE_KEY_PREFIX = "hydractrl-slot-";
-  const getStorageKey = (bank, index) => `${STORAGE_KEY_PREFIX}bank-${bank}-slot-${index}`;
-
-  for (let bank = 0; bank < 4; bank++) {
-    for (let slot = 0; slot < 16; slot++) {
-      if (localStorage.getItem(getStorageKey(bank, slot))) {
-        hasSavedScenes = true;
-        break;
-      }
-    }
-    if (hasSavedScenes) break;
-  }
-
-  // If no scenes found, import the default extension pack
-  if (!hasSavedScenes) {
+  if (
+    !localStorage.getItem(collectionKey) &&
+    !collection().data.banks.some((b) => b.slots.length)
+  ) {
     try {
       console.log("No saved scenes found. Importing default extension pack...");
 
@@ -608,40 +596,7 @@ async function importDefaultScenesIfEmpty() {
 
       const scenesData = await response.json();
 
-      // Validate format
-      if (!scenesData.version || !Array.isArray(scenesData.banks)) {
-        throw new Error("Invalid scenes data format");
-      }
-
-      // Import all banks and slots
-      scenesData.banks.forEach((bankData) => {
-        const { bankIndex, slots } = bankData;
-
-        if (bankIndex >= 0 && bankIndex < 4 && Array.isArray(slots)) {
-          slots.forEach((slot) => {
-            if (slot.slotIndex >= 0 && slot.slotIndex < 16 && slot.code) {
-              try {
-                // Decode base64 code and handle non-Latin1 characters
-                const decodedCode = decodeURIComponent(atob(slot.code));
-
-                // Save using the same key format as SlotsPanel; storage.set is
-                // quota-safe so a full store can't abort the whole import
-                const storageKey = getStorageKey(bankIndex, slot.slotIndex);
-                storage.set(storageKey, decodedCode);
-
-                // Save thumbnail if available in the imported data
-                if (slot.thumbnail) {
-                  storage.set(`${storageKey}-thumbnail`, slot.thumbnail);
-                  storage.set(`${storageKey}-thumbnail-timestamp`, Date.now());
-                }
-              } catch (decodeError) {
-                console.error("Error decoding slot data:", decodeError);
-              }
-            }
-          });
-        }
-      });
-
+      collection().save(normalizeCollection(scenesData));
       notify("Default scenes imported successfully!");
 
       return true;
@@ -651,7 +606,7 @@ async function importDefaultScenesIfEmpty() {
     }
   }
 
-  return hasSavedScenes;
+  return true;
 }
 
 // Run Hydra code on both main and breakout windows
