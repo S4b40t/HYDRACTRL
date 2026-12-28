@@ -13,7 +13,7 @@ const code = `const depth = midiParam("Depth", { default: 0.5, min: 0, max: 1 })
 solid(() => portableScale(depth()), 0, 0).out();
 globalThis.portableProbe = portableScale(depth());`;
 const setup = "const portableScale = (value) => value * 0.5;";
-const bankKey = "hydractrl-slot-bank-1-slot-3";
+const bankKey = "hydractrl-collection-v2";
 const bank = {
   version: 1,
   banks: [
@@ -65,7 +65,7 @@ try {
   assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
   assert.equal(await app.evaluate(({ app }) => app.getPath("sessionData")), profile);
   await page.locator('[data-tab="setup"]').click();
-  const editor = page.locator(".cm-content");
+  const editor = page.locator(".cm-content:visible").first();
   await editor.press("Control+a");
   await page.keyboard.insertText(setup);
   await page.locator('[data-tab="main"]').click();
@@ -77,8 +77,9 @@ try {
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(bank)),
   });
+  await page.getByText("Replace Collection", { exact: true }).click();
   await page.waitForFunction(
-    (key) => localStorage.getItem(key) && localStorage.getItem(key + "-midi"),
+    (key) => JSON.parse(localStorage.getItem(key))?.banks[1].slots[0]?.midi,
     bankKey,
   );
   await page.evaluate(async () => {
@@ -109,8 +110,9 @@ try {
     (keys) => keys.map((key) => localStorage.getItem(key)),
     [bankKey, bankKey + "-midi", "hydractrl-setup-v1", midiPreference, midiProfile],
   );
-  assert.equal(saved[0], code);
-  assert.deepEqual(JSON.parse(saved[1]), bank.banks[0].slots[0].midi);
+  const slot = JSON.parse(saved[0]).banks[1].slots[0];
+  assert.equal(decodeURIComponent(atob(slot.code)), code);
+  assert.deepEqual(slot.midi, bank.banks[0].slots[0].midi);
   assert.equal(JSON.parse(saved[2]).shared, setup);
   assert.deepEqual(JSON.parse(saved[3]), { id: "portable-smoke" });
   assert.deepEqual(JSON.parse(saved[4]), { slot: { type: "cc", channel: 0, number: 48 } });

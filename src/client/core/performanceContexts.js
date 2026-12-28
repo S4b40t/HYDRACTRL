@@ -50,7 +50,14 @@ export function createPerformanceContexts({ storage, mappings, onParameters, onP
       slot,
       customHues: lane.parameters.snapshot()?.customHues,
       presetId: lane.presetId,
-      values: lane.parameters.snapshot()?.values,
+      values: lane.parameters
+        .snapshot()
+        ?.values.filter(
+          ([name]) =>
+            !definitions.some(
+              (d) => d.name === name && ["momentary", "gesture", "trigger"].includes(d.kind),
+            ),
+        ),
       catalog: lane.parameters.getCatalog(),
     });
   }

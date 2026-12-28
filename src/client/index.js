@@ -876,11 +876,20 @@ async function init() {
       initialDesktop?.dualOutputAvailable && initialDesktop?.settings.outputB?.enabled,
     );
     const initialLane = performanceContexts.get("a");
-    if (dualEnabled && initialLane.running && urlSketch === null) {
+    const resumeA =
+      urlSketch === null &&
+      initialLane.running &&
+      (dualEnabled ||
+        (initialLane.running.metadata?.sceneId &&
+          initialLane.running.metadata.sceneId ===
+            snapshot(collection().data, initialLane.slot, "a").sceneId &&
+          initialLane.running.setup === setups.lastA));
+    if (resumeA) {
       const result = await runWithRecovery(hydra, initialLane.running, null);
       if (result.success) applySketchParameters(hydra, initialLane.parameters.snapshot(), true);
       else await runCode(editor, hydra, undefined, true, undefined, setups.lastA);
-      if (initialLane.editor) editor._editor.restorePerformance(initialLane.editor);
+      if (initialLane.editor || !dualEnabled)
+        editor._editor.restorePerformance(initialLane.editor ?? { main: initialLane.running.main });
       window.nanoX = initialLane.xy.nanoX;
       window.nanoY = initialLane.xy.nanoY;
     } else {
@@ -915,7 +924,7 @@ async function init() {
     // Create the slots panel (always shown, but positioned differently on mobile)
     const slotsPanel = createSlotsPanel(editor, hydra, runCodeOnAllInstances, isMobile, {
       // Don't let slot 0 overwrite a sketch that was loaded from the URL
-      keepEditorContent: urlSketch !== null || (dualEnabled && Boolean(initialLane.running)),
+      keepEditorContent: urlSketch !== null || Boolean(resumeA),
       getPresets: isMobile
         ? undefined
         : (target) => choices(snapshot(collection().data, target, focusedOutput()).scene),
@@ -1008,7 +1017,9 @@ async function init() {
       isSketch: (target) =>
         target instanceof HTMLCanvasElement && Boolean(target.closest("#hydra-canvas")),
     });
-    if (dualEnabled && initialLane.navigation) slotsPanel.restoreNavigation(initialLane.navigation);
+    if (resumeA && initialLane.navigation) slotsPanel.restoreNavigation(initialLane.navigation);
+    else if (resumeA && initialLane.slot)
+      slotsPanel.restoreNavigation({ ...initialLane.slot, editorSlot: initialLane.slot });
     if (statsPanel) {
       setupNavigationSettings(statsPanel.slots.section, slotsPanel);
     }
@@ -1239,7 +1250,7 @@ async function init() {
       });
       window.addEventListener("pagehide", () => {
         clearTimeout(checkpointTimer);
-        if (dualEnabled) checkpoint();
+        if (dualEnabled || performanceContexts.get().running?.metadata?.sceneId) checkpoint();
       });
 
       function updatePerformance(state) {

@@ -2,7 +2,7 @@ export function variationControls(parent, api) {
   const doc = parent.ownerDocument,
     wrapper = doc.createElement("div");
   wrapper.style.cssText =
-    "display:flex;align-items:center;gap:5px;font:11px system-ui;flex-wrap:wrap";
+    "display:flex;align-items:center;gap:5px;font:11px system-ui;flex-wrap:wrap;overflow-wrap:anywhere;max-width:100%";
   wrapper.innerHTML =
     '<span></span><select aria-label="Stage preset" style="max-width:112px"></select><label><input type="checkbox">Shared knob</label><button type="button">Cancel</button>';
   parent.append(wrapper);

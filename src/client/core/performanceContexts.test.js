@@ -105,3 +105,40 @@ test("A keeps the legacy WebSocket address while B uses the addressed endpoint",
     "ws://127.0.0.1:43129/ws/output/b",
   );
 });
+
+test("E4 latest manual values and custom hues restart per output without gestures", () => {
+  const { config } = fixture(),
+    contexts = createPerformanceContexts(config);
+  for (const id of ["a", "b"]) {
+    const l = contexts.get(id);
+    l.running = { parameterRun: id };
+    l.slot = { bank: 0, slot: 0 };
+    l.presetId = id + "-saved";
+    l.definitions = [
+      { name: "Depth", min: 0, max: 1, default: 0.2 },
+      { name: "Pulse", kind: "momentary", min: 0, max: 1, default: 0 },
+    ];
+    l.parameters.activate(id, l.slot, l.definitions, [], { kind: "phosphor" });
+    l.parameters.recall({
+      values: [
+        ["Depth", id === "a" ? 0.8 : 0.4],
+        ["Pulse", 1],
+      ],
+      customHues: [1, 2, 3],
+    });
+    contexts.save(l);
+  }
+  const restored = createPerformanceContexts(config);
+  for (const id of ["a", "b"]) {
+    const lane = restored.get(id);
+    expect(lane.presetId).toBe(id + "-saved");
+    expect(lane.parameters.snapshot()).toMatchObject({
+      customHues: [1, 2, 3],
+      values: [
+        ["Depth", id === "a" ? 0.8 : 0.4],
+        ["Pulse", 0],
+      ],
+    });
+    expect(lane.parameters.pickup("Depth")).toBe("Waiting for pickup");
+  }
+});

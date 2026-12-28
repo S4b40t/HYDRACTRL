@@ -67,7 +67,14 @@ export function presetPanel({ contexts, store, events, send }) {
       preserve.checked ? capture(lane.definitions, lane.parameters.snapshot()) : null,
       queued,
     );
-    await send(lane, { op: "preset", preset, values: result.values });
+    await send(lane, {
+      op: "preset",
+      preset,
+      values: result.values,
+      customHues: result.customHues,
+      bank: run.metadata.bank,
+      scene: run.metadata.scene,
+    });
     if (lane.running !== run) return false;
     lane.presetId = preset.id;
     run.metadata = { ...run.metadata, preset, scene: current(lane), carry: undefined };

@@ -81,6 +81,8 @@ export function modulationPanel({ store, contexts, events, send }) {
       ).length;
       if (count && !confirm("Save shared profile for " + count + " instrument(s)?")) return;
       store.save(data, false);
+      lane.running.metadata = meta;
+      contexts.save(lane);
       selected.saved = effective;
       report(
         !remove && effective !== target.modulation[selected.id]

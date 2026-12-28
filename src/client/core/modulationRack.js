@@ -64,6 +64,7 @@ export function rack(clock, audio, metadata) {
           name: e.d.name,
           unit: e.d.unit,
           kind: e.d.kind,
+          modulation: e.d.modulation,
           config: e.config,
           bypass: e.bypass,
         }));

@@ -134,11 +134,18 @@ export function checkSketchSyntax({ setup = "", main = "" } = {}) {
  * @returns {Promise<{success: true} | {success: false, message: string, error?: unknown}>}
  */
 export function executeSketch(h, sketch) {
-  return serialize(h, () =>
-    sketch?.preview
-      ? previewInstrument(h, sketch.parameterRun, sketch.metadata)
-      : executeOne(h, sketch),
-  );
+  return serialize(h, () => (sketch?.preview ? previewControl(h, sketch) : executeOne(h, sketch)));
+}
+function previewControl(h, sketch) {
+  const result = previewInstrument(h, sketch.parameterRun, sketch.metadata);
+  const c = sketch.metadata?.control;
+  if (result.success && c?.op === "preset")
+    applySketchParameters(
+      h,
+      { parameterRun: sketch.parameterRun, values: c.values, customHues: c.customHues },
+      true,
+    );
+  return result;
 }
 async function executeOne(
   hydra,

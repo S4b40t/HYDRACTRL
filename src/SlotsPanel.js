@@ -365,9 +365,10 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       updateNavigation();
     },
   };
-  const paintVariation = options.getPresets
-    ? variationControls(titleContainer, variationApi)
-    : null;
+  const strip = document.createElement("div");
+  strip.style.cssText =
+    "display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px;color:var(--color-text-primary)";
+  const paintVariation = options.getPresets ? variationControls(strip, variationApi) : null;
   const selections = new Map();
 
   function currentSelection(outputId = options.getOutputId?.()) {
@@ -984,6 +985,11 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   content.appendChild(slotsGrid);
 
   panel.appendChild(handle);
+  if (paintVariation) {
+    strip.append(pendingIndicator, confirmButton);
+    panel.append(strip);
+    paintVariation();
+  }
   panel.appendChild(content);
 
   // Resize grip in the corner: the slots follow the panel's width

@@ -112,6 +112,11 @@ async function main() {
   // Files to drop, and a second media folder, outside the app's data folder
   const mediaFiles = mkdtempSync(join(tmpdir(), "hydractrl-smoke-files-"));
   const chromiumFlags = ["--no-sandbox", `--user-data-dir=${userData}`, "--inspect=0"];
+  if (flag("--portable-fixture")) {
+    if (launch.mode !== "custom" || existsSync(resolve(launch.executable, "../portable-data")))
+      throw Error("Requires pristine staged Portable");
+    chromiumFlags.splice(1, 1);
+  }
   const noGpu = flag("--no-gpu");
   if (noGpu) chromiumFlags.push("--disable-gpu");
   else if (flag("--software-gl")) {
@@ -349,7 +354,8 @@ async function main() {
     );
     check(
       "settings are the defaults",
-      state.settings.output.name === state.app.name && state.settings.output.width === 1920,
+      state.settings.output.name === state.app.name &&
+        state.settings.output.width === (state.app.portable ? 1280 : 1920),
     );
 
     if (noGpu) {
@@ -447,9 +453,91 @@ async function main() {
       if (flag("--biotech") && mirrored?.active) {
         const outputB =
           'BrowserWindow.getAllWindows().find(w=>w.webContents.isOffscreen()&&w.webContents.getURL().includes("outputId=b"))';
+        async function benchmark(dual) {
+          if (!flag("--trials")) return;
+          const heads = dual ? [inOutput, (code) => inWindow(outputB, "B", code)] : [inOutput];
+          const ui = (code) => inMainWindow("(()=>{" + code + ";return true})()");
+          await ui('hydractrl.performance.focus("a")');
+          await sleep(2200);
+          const rgb = await Promise.all(
+            heads.map((run) =>
+              run(
+                "mainHydra.o[0].fbos.some(framebuffer=>mainHydra.o[0].regl.read({framebuffer}).some((v,i)=>i%4!==3&&v>5))",
+              ),
+            ),
+          );
+          check(
+            "RGB at 720p " + heads.length + " sender(s)",
+            rgb.every(Boolean),
+            JSON.stringify(rgb),
+          );
+          const metrics = () =>
+            inMain(
+              "return app.getAppMetrics().map(m=>[m.type,m.cpu.percentCPUUsage,m.memory.workingSetSize])",
+            );
+          for (const mode of ["closed", "metadata", "monitor", "calibration"]) {
+            if (mode === "metadata")
+              await ui('document.querySelector(".editor-tabs button:last-child").click()');
+            if (mode === "monitor")
+              await ui(
+                'document.querySelector("[data-tab=main]").click();Array.from(document.querySelectorAll(".editor-footer-left button")).find(b=>b.textContent==="MOD").click()',
+              );
+            if (mode === "calibration")
+              await ui(
+                'window.modTrial=setInterval(()=>{const el=document.querySelector(".mod-controls label input[type=number]");if(el){el.value=Number(el.value)>0.2?0.1:0.3;el.dispatchEvent(new Event("change"))}},300)',
+              );
+            await sleep(700);
+            for (let i = 0; i < 2; i++) {
+              const before = await getState();
+              await metrics();
+              const timings = await Promise.all(
+                heads.map((run) =>
+                  run(`new Promise(resolve=>{
+ const frames=[];let last=performance.now();const start=last;
+ function tick(){
+ const t=performance.now();frames.push(t-last);last=t;
+ if(t-start<3000)return requestAnimationFrame(tick);
+ frames.sort((a,b)=>a-b);const q=p=>+frames[Math.floor(p*frames.length)].toFixed(2);
+ resolve({frames:frames.length,median:q(.5),p95:q(.95),p99:q(.99),late:frames.filter(f=>f>16.67).length})
+ }requestAnimationFrame(tick)
+ })`),
+                ),
+              );
+              const after = await getState(),
+                cpu = await metrics();
+              const ms = await inMainWindow(
+                '(async()=>{const start=performance.now();slotsPanel.variationApi.choose("' +
+                  (i ? "initial" : "iris-preset-1") +
+                  '");await slotsPanel.confirmPendingSlot();return performance.now()-start})()',
+              );
+              console.log(
+                "TRIAL " +
+                  JSON.stringify({
+                    mode,
+                    i,
+                    timings,
+                    ms,
+                    outputs: ["output", "outputB"]
+                      .slice(0, heads.length)
+                      .map((k) => [after[k].fps, after[k].droppedFrames - before[k].droppedFrames]),
+                    cpu: cpu.reduce((n, m) => n + m[1], 0),
+                    memory: cpu.reduce((n, m) => n + m[2], 0),
+                    gpu: cpu.find((m) => m[0] === "GPU"),
+                  }),
+              );
+            }
+          }
+          await ui(
+            'clearInterval(window.modTrial);document.querySelector(".mod-controls button:nth-of-type(2)").click()',
+          );
+        }
+        if (flag("--trials")) {
+          await inMainWindow("slotsPanel.loadSlot(0,true,0)");
+          await benchmark(false);
+        }
         const readB = () => inWindow(outputB, "B", "hydractrlOutput.monitor()");
         await inMainWindow(
-          "hydractrlDesktop.updateSettings({outputB:{enabled:true,width:640,height:360}})",
+          "hydractrlDesktop.updateSettings({outputB:{enabled:true,width:1280,height:720,frameRate:60}})",
         );
         await inMainWindow('hydractrlDesktop.startOutput("b")');
         for (let i = 0; i < 80 && !(await getState()).outputB?.fps; i++) await sleep(250);
@@ -463,7 +551,35 @@ async function main() {
           first && second,
           JSON.stringify((await getState()).outputB),
         );
+        await benchmark(true);
         const beforeB = await readB();
+        const startA = await inOutput("hydractrlOutput.monitor()");
+        await inMainWindow(
+          'hydractrl.performance.focus("a");slotsPanel.variationApi.choose("iris-preset-1");slotsPanel.confirmPendingSlot().then(()=>true)',
+        );
+        await sleep(450);
+        const bloom = await inOutput("hydractrlOutput.monitor()");
+        check(
+          "E1 same-run Bloom",
+          bloom.zoom === 1.6 && bloom.elapsed > startA.elapsed,
+          JSON.stringify(bloom),
+        );
+        await inMainWindow(
+          'slotsPanel.variationApi.choose("initial");slotsPanel.confirmPendingSlot().then(()=>true)',
+        );
+        await inMainWindow(
+          'Array.from(document.querySelectorAll(".editor-footer-left button")).find(b=>b.textContent==="MOD").click();true',
+        );
+        await sleep(750);
+        check(
+          "MOD live targets",
+          await inMainWindow(
+            'Array.from(document.querySelectorAll(".mod-controls button")).some(b=>b.textContent.includes("Position"))',
+          ),
+        );
+        await inMainWindow(
+          'document.querySelector(".mod-controls button:nth-of-type(2)").click();true',
+        );
         await inMainWindow(`hydractrl.performance.focus("a");document.querySelector('.editor-tabs button:last-child').click();
  const view=document.querySelector(".metadata-panel .cm-content").cmView.rootView.view
  view.dispatch({changes:{from:0,to:view.state.doc.length,insert:'{"zoom":1.8,"damping":0.32}'}})
@@ -472,6 +588,12 @@ async function main() {
         console.log(
           "Preview result",
           await inMainWindow("document.querySelector('.metadata-panel output').textContent"),
+        );
+        check(
+          "Metadata subview across focus",
+          await inMainWindow(`(()=>{const click=t=>Array.from(document.querySelectorAll(".metadata-panel button")).find(b=>b.textContent===t).click();
+ click("Resolved");hydractrl.performance.focus("b");hydractrl.performance.focus("a");
+ const ok=document.querySelector(".metadata-panel [aria-pressed=true]")?.textContent==="Resolved"&&document.querySelector(".editor-tabs button:last-child").classList.contains("active");click("Source");return ok})()`),
         );
         const afterA = await inOutput("hydractrlOutput.monitor()"),
           afterB = await readB();
@@ -689,6 +811,14 @@ async function main() {
           'document.querySelectorAll("#scenes .scene").length',
         ).catch(() => 0);
       }
+      check(
+        "Detached preset selector",
+        await inWindow(
+          navigationWindow,
+          "navigation",
+          'Boolean(document.querySelector("select[aria-label]"))',
+        ),
+      );
       check("the native preselector shows all 16 scene rows", sceneRows === 16);
       if (sceneRows) {
         await inWindow(
@@ -709,8 +839,12 @@ async function main() {
     await inSettings('document.querySelector("label:has(#allowNetwork) .track").click(); true');
     await sleep(400);
     check(
-      "switch toggles a server setting",
-      await inSettings('document.getElementById("allowNetwork").checked'),
+      state.app.portable ? "Portable network switch locked off" : "switch toggles a server setting",
+      state.app.portable
+        ? await inSettings(
+            'document.getElementById("allowNetwork").disabled&&!document.getElementById("allowNetwork").checked',
+          )
+        : await inSettings('document.getElementById("allowNetwork").checked'),
     );
     await inSettings(
       'window.hydractrlDesktop.updateSettings({ output: { name: "SmokeTest", width: 3840, height: 2160, frameRate: 30 } }).then(() => true)',
@@ -723,7 +857,7 @@ async function main() {
       "settings persisted to disk",
       saved?.output?.name === "SmokeTest" &&
         saved?.output?.width === 3840 &&
-        saved?.server?.allowNetwork === true,
+        saved?.server?.allowNetwork === !state.app.portable,
       settingsFile,
     );
     const rendered = await inSettings(

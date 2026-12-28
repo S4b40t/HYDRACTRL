@@ -62,7 +62,12 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
     api,
     control(c) {
       if (c.op !== "preset") return processors.control(c);
-      const next = immutable({ ...current, preset: structuredClone(c.preset) });
+      const next = immutable({
+        ...current,
+        bank: c.bank ?? current.bank,
+        scene: c.scene ?? current.scene,
+        preset: structuredClone(c.preset),
+      });
       processors.load(next);
       current = next;
       registry.apply(c.values, true);

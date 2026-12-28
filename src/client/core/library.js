@@ -47,6 +47,7 @@ export const library = {
 export function previewRequest(data, doc, lane) {
   const meta = snapshot(data, lane.slot, lane.id),
     running = lane.running;
+  if (lane.presetId) meta.preset = meta.scene?.presets?.find((p) => p.id === lane.presetId);
   const target = inspect(data, doc.id, doc.path);
   if (
     !meta.sceneId ||
