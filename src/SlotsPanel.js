@@ -24,6 +24,7 @@ import {
 } from "./client/core/sceneConfirmation.js";
 import { describeSceneBank } from "./client/core/sceneMetadata.js";
 import { checkSketchSyntax } from "./client/core/sketchRunner.js";
+import { variationControls } from "./client/core/variation.js";
 import { trackPointerDrag } from "./utils/Draggable.js";
 import { loadPanelPosition, savePanelPosition } from "./utils/PanelStorage.js";
 
@@ -341,6 +342,32 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   const recalls = createSceneRecalls(() => options.getOutputId?.());
   const navigationStorage = createSafeStorage({ backend: localStorage });
   const confirmation = readConfirmationPreferences(navigationStorage);
+  const keyShared = "hydractrl-shared-knob";
+  let shared = navigationStorage.get(keyShared) === "yes";
+  const variationApi = {
+    state() {
+      const s = currentSelection(),
+        active = { bank: currentBank, slot: activeSlotIndex };
+      return {
+        shared,
+        output: options.getOutputId?.() ?? "a",
+        active: options.getPresetName?.() ?? "Initial",
+        list: options.getPresets?.(s.getPending() ?? active) ?? [],
+        variation: s.variation(),
+      };
+    },
+    choose: (id) => currentSelection().choose(id),
+    cancel: () => currentSelection().clear(),
+    shared(value) {
+      shared = value;
+      navigationStorage.set(keyShared, value ? "yes" : "no");
+      currentSelection().clear();
+      updateNavigation();
+    },
+  };
+  const paintVariation = options.getPresets
+    ? variationControls(titleContainer, variationApi)
+    : null;
   const selections = new Map();
 
   function currentSelection(outputId = options.getOutputId?.()) {
@@ -351,6 +378,9 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
           getActive: () => recalls.target() ?? { bank: currentBank, slot: activeSlotIndex },
           getDelay: () => confirmation.delay,
           getMode: () => confirmation.mode,
+          getShared: () => shared,
+          getPresets: options.getPresets,
+          applyPreset: options.applyPreset,
           recall: recallPending,
           applyPalette: (value) => options.applyPalette?.(outputId, value),
           onChange: () => {
@@ -442,7 +472,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     const pending = currentSelection().getPending();
     const palette = currentSelection().getPalette();
     pendingIndicator.hidden = !pending && palette === undefined;
-    confirmButton.hidden = pendingIndicator.hidden;
+    paintVariation?.();
+    confirmButton.hidden = pendingIndicator.hidden && !shared && !currentSelection().variation();
     pendingIndicator.textContent = pending
       ? `Pending Bank ${pending.bank + 1} · Scene ${pending.slot + 1}`
       : "";
@@ -484,7 +515,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     setPendingBank((bank + direction + 4) % 4);
   }
 
-  async function recallPending(target, palette) {
+  async function recallPending(target, palette, preset) {
     const { bank, slot } = target;
     try {
       const code = localStorage.getItem(getStorageKey(bank, slot));
@@ -494,7 +525,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       }
       return await recalls.run(
         target,
-        () => loadSlot(slot, true, bank, palette),
+        () => loadSlot(slot, true, bank, palette, preset),
         () => {
           if (bank !== currentBank) showBank(bank);
           markActiveSlot(slot);
@@ -708,7 +739,13 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   }
 
   // Function to load code from slot
-  async function loadSlot(index, runCodeAfterLoad = true, bank = currentBank, palette = undefined) {
+  async function loadSlot(
+    index,
+    runCodeAfterLoad = true,
+    bank = currentBank,
+    palette = undefined,
+    preset = undefined,
+  ) {
     const storageKey = getStorageKey(bank, index);
     const savedCode = localStorage.getItem(storageKey);
 
@@ -730,7 +767,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
       // Run the code if requested
       if (runCodeAfterLoad) {
-        const success = (await runCode(editor, hydra, editorSlot, palette)) !== false;
+        const success = (await runCode(editor, hydra, editorSlot, palette, preset)) !== false;
         if (
           !success &&
           outputId === options.getOutputId?.() &&
@@ -1285,11 +1322,16 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     setPendingSlot,
     setPendingBank,
     cyclePendingBank,
+    variationApi,
+    updateNavigation,
+    sharedKnob: () => shared,
+    browsePreset: (cc) => currentSelection().browse(cc),
     confirmPendingSlot: () => currentSelection().confirm(),
     clearPending: () => currentSelection().clear(),
     hasPending: () =>
-      Boolean(currentSelection().getPending()) || currentSelection().getPalette() !== undefined,
-    suspendPending: () => currentSelection().cancelTimer(),
+      Boolean(currentSelection().variation() || currentSelection().getPending()) ||
+      currentSelection().getPalette() !== undefined,
+    suspendPending: () => currentSelection().clear(),
     getPendingPalette: (id) => currentSelection(id).getPalette(),
     setPendingPalette: (id, value) => currentSelection(id).setPalette(value),
     getConfirmationMode: () => confirmation.mode,

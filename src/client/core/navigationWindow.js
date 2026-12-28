@@ -1,5 +1,6 @@
 import { notifyError } from "./notify.js";
 import { CONFIRM_DELAYS } from "./sceneConfirmation.js";
+import { variationControls } from "./variation.js";
 
 const WINDOW_HTML = `<!doctype html>
 <html lang="en">
@@ -55,6 +56,9 @@ function showPreselector(doc, slots, close) {
   const activeLabel = doc.getElementById("active");
   const pendingLabel = doc.getElementById("pending");
   const confirm = doc.getElementById("confirm");
+  const paintVariation = slots.variationApi
+    ? variationControls(confirm.parentNode, slots.variationApi)
+    : null;
   let browsedBank = slots.getBank();
   let previousPending;
   let displayedMetadata;
@@ -152,7 +156,12 @@ function showPreselector(doc, slots, close) {
       pendingLabel.textContent +=
         (pending ? " · " : "Pending · ") +
         `Palette ${Math.floor(Math.round(pendingPalette) / 4) + 1}`;
-    confirm.disabled = !pending && pendingPalette === undefined;
+    paintVariation?.();
+    confirm.disabled =
+      !pending &&
+      pendingPalette === undefined &&
+      !slots.sharedKnob?.() &&
+      !slots.variationApi?.state().variation;
   }
 
   return (bank, slot, destination, palette) => {

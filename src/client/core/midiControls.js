@@ -105,6 +105,7 @@ export function createNavigationControls(slots, toggleOutputFocus) {
   function dispatch(action, binding, control) {
     if (isContinuousAction(action)) {
       const isSlot = action === "slot";
+      if (isSlot && slots.browsePreset?.(control.value)) return;
       const count = isSlot ? 16 : 4;
       const value = quantizeMidi(control.value, count);
       const latch = takeovers.get(action);
@@ -118,7 +119,9 @@ export function createNavigationControls(slots, toggleOutputFocus) {
       }
       if (isSlot) slots.setPendingSlot(value);
       else slots.setPendingBank(value);
-    } else if (buttonPressed(binding, control)) {
+    } else if (
+      buttonPressed(action === "confirm" && slots.sharedKnob?.() ? {} : binding, control)
+    ) {
       if (action === "confirm") slots.confirmPendingSlot();
       else if (action === "toggleOutputFocus") toggleOutputFocus?.();
       else slots.cyclePendingBank(action === "previous" ? -1 : 1);
