@@ -79,6 +79,8 @@ jobs:
 
   publish:
     name: Publish the pre-release
+    # Fork builds are validation artifacts only; do not publish installers.
+    if: github.repository == 'dxviie/HYDRACTRL'
     needs: [prepare, desktop]
     runs-on: ubuntu-latest
     permissions:
