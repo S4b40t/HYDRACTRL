@@ -6,6 +6,7 @@
  * The core run path keeps mirroring code into the breakout via the
  * `window.breakoutHydra` / `window.breakoutWindow` globals this plugin sets.
  */
+import { tickHydra } from "../core/dynamics.js";
 import { createRenderLoop } from "../core/renderLoop.js";
 
 const SIZE_KEY = "hydractrl-breakout-size";
@@ -133,7 +134,7 @@ export function createBreakoutPlugin() {
         const mainAudio = window.a;
         const breakoutHydra = ctx.audioInputs ? ctx.audioInputs.attach(createHydra) : createHydra();
         window.a = mainAudio;
-        const loop = createRenderLoop((dt) => breakoutHydra.tick(dt));
+        const loop = createRenderLoop((dt) => tickHydra(breakoutHydra, dt));
         loop.start();
         disposeHydra = () => {
           loop.stop();

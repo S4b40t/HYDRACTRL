@@ -1,3 +1,4 @@
+import { createDynamics } from "./dynamics.js";
 import { rack } from "./modulationRack.js";
 const hosts = new WeakMap();
 function immutable(value) {
@@ -17,6 +18,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
   const read = (fn) => runtime.guard((...args) => structuredClone(hooks[fn]?.(...args)));
   const api = Object.freeze({
     version: 1,
+    dynamics: createDynamics(h, runtime, clock),
     runtime,
     clock,
     metadata: Object.freeze({
