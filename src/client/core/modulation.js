@@ -1,3 +1,4 @@
+import { coordinate, tempo } from "./musicalClock.js";
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const fract = (x) => x - Math.floor(x);
 const random = (n) => fract(Math.sin(n * 71.43 + 5.7) * 43758.54);
@@ -125,6 +126,7 @@ export function processor(d, input) {
     span = d.max - d.min;
   let mean = 0,
     prior = 0,
+    lastAudioSignal = 0,
     last = Number.NEGATIVE_INFINITY,
     hit = Number.NEGATIVE_INFINITY,
     smooth = 0,
@@ -133,7 +135,8 @@ export function processor(d, input) {
     side = 1,
     on = false;
   return (manual, clock, bands, mod = 1, react = 1, bypass = false) => {
-    const t = clock.elapsed,
+    const t = coordinate(clock?.elapsed, Number.isFinite(last) ? last : 0),
+      bpm = tempo(clock?.bpm),
       dt = clamp(t - last, 0, 0.1);
     const audio = c.source === "Audio";
     const strength = clamp(mod, -1, 1) * c.amount * (audio ? clamp(react) : 1);
@@ -145,7 +148,8 @@ export function processor(d, input) {
           : "MOD zero"
         : "";
     let signal = 0;
-    if (audio) {
+    if (audio && t === last) signal = lastAudioSignal;
+    else if (audio) {
       const level = clamp((bands?.[c.band] || 0) * c.sensitivity);
       const energy = clamp((level - c.threshold) / Math.max(0.001, 1 - c.threshold));
       const accent = Math.max(0, energy - prior);
@@ -161,15 +165,16 @@ export function processor(d, input) {
               : energy - mean;
       mean += (energy - mean) * (1 - Math.exp(-dt / 0.3));
       prior = energy;
+      lastAudioSignal = signal;
     } else {
       const global = c.alignment === "Global" || (c.alignment === "Auto" && c.source === "Tempo");
       const time =
         c.source === "Tempo"
           ? global
-            ? clock.grid
-            : (clock.localBeat ?? (t * clock.bpm) / 60)
+            ? coordinate(clock?.grid, coordinate(clock?.beat))
+            : coordinate(clock?.localBeat)
           : global
-            ? clock.atUs / 1e6
+            ? coordinate(clock?.atUs, t * 1e6) / 1e6
             : t;
       signal = waveform(c, time);
     }
@@ -185,8 +190,7 @@ export function processor(d, input) {
       v = 0;
       smooth = 0;
     } else if (c.dynamics === "Spring") {
-      const w =
-        2 * Math.PI * Math.min(60, c.frequency * (c.frequencyUnit === "Hz" ? 1 : clock.bpm / 60));
+      const w = 2 * Math.PI * Math.min(60, c.frequency * (c.frequencyUnit === "Hz" ? 1 : bpm / 60));
       const impulse = c.excitation === "Impulse";
       if (impulse && onset && !on) v += w * smooth;
       const n = Math.max(1, Math.ceil(dt * w * Math.max(2, 4 * c.damping))),
@@ -232,8 +236,8 @@ export function processor(d, input) {
       audioDelta: audio ? delta : 0,
       saturated: !c.wave.includes("Turn") && Math.abs(requested - delta) > 1e-8,
       reason,
-      status: clock.status,
-      bpm: clock.bpm,
+      status: clock?.status ?? "local",
+      bpm,
     };
   };
 }

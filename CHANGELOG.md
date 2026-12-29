@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.7] - 2026-12-28
+
+Local Tempo modulation follows the host's continuous musical position across sparse evaluation and tempo changes. Sketches can read execution-relative localBeat and the host clockEpoch. Invalid timing packets are rejected. Equivalent modulation settings preserve live processor state on recall. See [Musical clock](docs/MUSICAL_CLOCK.md).
+
 ## [1.2.2-portable.biotech.6] - 2026-12-28
 
 Restore legacy active modulation after disabling it. Track unsaved MOD edits per target and output with the destination scope. Browse numbered presets separately from the live selection. MOD and Presets now use independent, resizable windows with remembered geometry and docking.

@@ -1,6 +1,21 @@
 export const LINK_STALE_US = 600_000;
 export const LINK_SLEW_US = 500_000;
 
+export function validAnchor(anchor) {
+  return (
+    anchor != null &&
+    [anchor.atUs, anchor.beat, anchor.grid, anchor.slew, anchor.bpm, anchor.quantum].every(
+      (n) => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER,
+    ) &&
+    anchor.bpm >= 20 &&
+    anchor.bpm <= 999 &&
+    anchor.quantum >= 0.001 &&
+    anchor.quantum <= 64 &&
+    Math.abs(anchor.slew) <= 0.125 &&
+    Number.isSafeInteger(anchor.epoch) &&
+    anchor.epoch >= 0
+  );
+}
 export function wrapBeat(beat, quantum) {
   const phase = beat % quantum;
   return phase < 0 ? (phase + quantum) % quantum : phase || 0;

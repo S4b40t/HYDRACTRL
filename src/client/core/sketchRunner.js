@@ -1,3 +1,4 @@
+import { executionClock } from "./musicalClock.js";
 import { resolvePreset } from "./presets.js";
 /**
  * Shared sketch execution, used by the main page (for the main and breakout
@@ -170,37 +171,7 @@ async function executeOne(
   const syntax = checkSketchSyntax({ setup, main }) || validateExecution(metadata);
   if (syntax) return { success: false, message: syntax };
   const scope = beginRun(hydra);
-  const start = performance.now();
-  const clock = {
-    createBeatTrigger() {
-      let high = Math.floor(clock.read().beat);
-      return scope.runtime.guard(() => {
-        const { beat, grid, quantum } = clock.read();
-        const index = Math.floor(beat);
-        if (index <= high) return null;
-        high = index;
-        return { index, downbeat: Math.floor(grid) % quantum === 0 };
-      });
-    },
-    read() {
-      const now = performance.now();
-      const beat = now / 500;
-      return {
-        ...(globalThis.hydractrlLink?.read() ?? {
-          beat,
-          grid: beat,
-          bpm: 120,
-          phase: beat % 4,
-          normalizedPhase: (beat % 4) / 4,
-          quantum: 4,
-          status: "local",
-          synced: false,
-          epoch: 0,
-        }),
-        elapsed: (now - start) / 1000,
-      };
-    },
-  };
+  const clock = executionClock(scope.runtime);
   let accepted = false;
   const previousVideos = sourceVideos(hydra);
   try {

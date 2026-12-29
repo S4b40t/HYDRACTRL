@@ -179,7 +179,7 @@ async function init() {
       window.hydractrlOutput = { hydra, renderTicks: () => renderTicks };
       return;
     }
-    if (primary) installLinkClient(window);
+    if (primary) await installLinkClient(window)?.ready;
     const runner = createPrimaryRunner({ hydra });
     const primaryRunner = primary ? runner : null;
 
