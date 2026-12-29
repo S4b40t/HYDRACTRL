@@ -1,4 +1,5 @@
 import { coordinate, tempo } from "./musicalClock.js";
+import { advanceSpring } from "./spring.js";
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const fract = (x) => x - Math.floor(x);
 const random = (n) => fract(Math.sin(n * 71.43 + 5.7) * 43758.54);
@@ -131,9 +132,11 @@ export function processor(d, input) {
     hit = Number.NEGATIVE_INFINITY,
     smooth = 0,
     x = 0,
-    v = 0,
+    drive = 0,
+    omega = 0,
     side = 1,
     on = false;
+  const spring = { x: 0, v: 0 };
   return (manual, clock, bands, mod = 1, react = 1, bypass = false) => {
     const t = coordinate(clock?.elapsed, Number.isFinite(last) ? last : 0),
       bpm = tempo(clock?.bpm),
@@ -187,18 +190,18 @@ export function processor(d, input) {
     if (onset && !on) side = manual < (d.max + d.min) / 2 ? 1 : -1;
     if (reason) {
       x = 0;
-      v = 0;
+      spring.x = spring.v = drive = omega = 0;
       smooth = 0;
     } else if (c.dynamics === "Spring") {
       const w = 2 * Math.PI * Math.min(60, c.frequency * (c.frequencyUnit === "Hz" ? 1 : bpm / 60));
       const impulse = c.excitation === "Impulse";
-      if (impulse && onset && !on) v += w * smooth;
-      const n = Math.max(1, Math.ceil(dt * w * Math.max(2, 4 * c.damping))),
-        h = dt / n;
-      for (let i = 0; i < n; i++) {
-        v += h * (w * w * ((impulse ? 0 : smooth) - x) - 2 * c.damping * w * v);
-        x += h * v;
-      }
+      // Advance the previous sample first. A new onset changes velocity now,
+      // never during the preceding frame (or a synthetic startup interval).
+      if (omega) advanceSpring(spring, drive, omega, c.damping, dt);
+      omega = w;
+      drive = impulse ? 0 : smooth;
+      if (impulse && onset && !on) spring.v += w * smooth;
+      x = spring.x;
     } else if (c.dynamics === "Follower") {
       const tau = smooth > x ? c.attack : c.release;
       x += tau ? (smooth - x) * (1 - Math.exp(-dt / tau)) : smooth - x;
