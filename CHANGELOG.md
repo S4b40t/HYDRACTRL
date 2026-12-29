@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.8] - 2026-12-29
+
+MOD Spring now uses an analytical solver shared with the [runtime Dynamics API v1](docs/RUNTIME_DYNAMICS.md). Sketches can create independent springs with per-output frame snapshots, live tuning and automatic disposal. Existing impulses may feel stronger because the new solver removes frame-dependent damping. No preset or profile conversion is required.
+
 ## [1.2.2-portable.biotech.7] - 2026-12-28
 
 Local Tempo modulation follows the host's continuous musical position across sparse evaluation and tempo changes. Sketches can read execution-relative localBeat and the host clockEpoch. Invalid timing packets are rejected. Equivalent modulation settings preserve live processor state on recall. See [Musical clock](docs/MUSICAL_CLOCK.md).
