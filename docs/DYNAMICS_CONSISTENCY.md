@@ -32,7 +32,9 @@ Existing attack and release are seconds per exponential time constant τ. One du
 - Preserve unrounded values until edited. The existing 60 second maximum maps to approximately 179,744 ms. Reinterpreting legacy numbers as 95% durations would make responses nearly three times faster.
 - If serialized units change later, require a versioned convention and unit, treat missing tags as legacy, convert exactly once across defaults, overrides and presets, and retain legacy export. Do not convert smoothing or gap. Convergence assumes a constant target without additional smoothing or interrupted time.
 
-## Sketch bridge proposal only
+## Original sketch bridge proposal
+
+The implemented [v1 contract](RUNTIME_DYNAMICS.md) supersedes the proposal below.
 
 Keep hydractrl.version 1 compatible. Offer an optional independently versioned hydractrl.dynamics namespace with version 1 and capability detection. Example for discussion only:
 

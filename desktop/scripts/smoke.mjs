@@ -586,12 +586,24 @@ async function main() {
             `(()=>{const panel=document.querySelector(".mod-panel"),enable=panel.querySelector(".mod-enable"),target=()=>Array.from(panel.querySelectorAll(".targets button")).find(b=>b.textContent.includes("Memory")),click=name=>Array.from(panel.querySelectorAll("button")).find(b=>b.textContent===name).click(),status=()=>panel.querySelector("pre").textContent; ${body}})()`,
           );
         await modUI('click("Disable");return true');
-        await sleep(400);
+        // The monitor and draft badge arrive independently over renderer IPC.
+        let disabled;
+        for (let attempt = 0; attempt < 30; attempt++) {
+          await sleep(100);
+          disabled = await modUI(
+            'return {reading:status(),header:panel.querySelector("header").textContent}',
+          );
+          if (
+            disabled.reading === "Disabled" &&
+            disabled.header.includes("Unsaved · Output A · Position → Instrument")
+          )
+            break;
+        }
         check(
           "Legacy Position disable and unsaved scope",
-          await modUI(
-            'return status()==="Disabled"&&panel.querySelector("header").textContent.includes("Unsaved · Output A · Position → Instrument")',
-          ),
+          disabled.reading === "Disabled" &&
+            disabled.header.includes("Unsaved · Output A · Position → Instrument"),
+          JSON.stringify(disabled),
         );
         await inMainWindow(
           'Array.from(document.querySelectorAll(".editor-footer-left button")).find(b=>b.textContent==="Presets").click();hydractrl.performance.focus("b");true',

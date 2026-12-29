@@ -22,6 +22,7 @@ import { createReconnectingSocket } from "./core/ReconnectingSocket.js";
 import { createSafeStorage } from "./core/Storage.js";
 import { createAudioInputs } from "./core/audioInput.js";
 import { createCodeOverlayView, normalizeCodeOverlay } from "./core/codeOverlay.js";
+import { tickHydra } from "./core/dynamics.js";
 import {
   normalizeEditorSnapshot,
   normalizeSlotsState,
@@ -135,11 +136,11 @@ async function init() {
     renderLoop = createRenderLoop(
       probeMetrics
         ? (dt) => {
-            if (!isPaletteTransition(hydra)) hydra.tick(dt);
+            if (!isPaletteTransition(hydra)) tickHydra(hydra, dt);
             renderTicks += 1;
           }
         : (dt) => {
-            if (!isPaletteTransition(hydra)) hydra.tick(dt);
+            if (!isPaletteTransition(hydra)) tickHydra(hydra, dt);
           },
     );
     renderLoop.start();

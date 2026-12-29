@@ -1,3 +1,8 @@
+export function angularFrequency(config, bpm) {
+  return (
+    2 * Math.PI * Math.min(60, config.frequency * (config.frequencyUnit === "Hz" ? 1 : bpm / 60))
+  );
+}
 // Exact transition for x'' + 2ζω x' + ω²(x - target) = 0.
 // Hold the sampled drive until the next timestamp. No substep loop.
 export function advanceSpring(state, target, w, damping, dt) {

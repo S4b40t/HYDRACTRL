@@ -1,5 +1,5 @@
 import { coordinate, tempo } from "./musicalClock.js";
-import { advanceSpring } from "./spring.js";
+import { advanceSpring, angularFrequency } from "./spring.js";
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const fract = (x) => x - Math.floor(x);
 const random = (n) => fract(Math.sin(n * 71.43 + 5.7) * 43758.54);
@@ -193,7 +193,7 @@ export function processor(d, input) {
       spring.x = spring.v = drive = omega = 0;
       smooth = 0;
     } else if (c.dynamics === "Spring") {
-      const w = 2 * Math.PI * Math.min(60, c.frequency * (c.frequencyUnit === "Hz" ? 1 : bpm / 60));
+      const w = angularFrequency(c, bpm);
       const impulse = c.excitation === "Impulse";
       // Advance the previous sample first. A new onset changes velocity now,
       // never during the preceding frame (or a synthetic startup interval).

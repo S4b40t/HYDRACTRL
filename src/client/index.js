@@ -1,3 +1,4 @@
+import { tickHydra } from "./core/dynamics.js";
 import { presetPanel } from "./core/presetPanel.js";
 import { capture, choices, resolvePreset } from "./core/presets.js";
 let presets;
@@ -661,7 +662,7 @@ async function init() {
     const renderLoop = createRenderLoop((dt) => {
       if (isPaletteTransition(hydra)) return;
       if (focusedOutput() === "a") {
-        hydra.tick(dt);
+        tickHydra(hydra, dt);
         return;
       }
       const x = window.nanoX;
@@ -670,7 +671,7 @@ async function init() {
       window.nanoX = primary.nanoX;
       window.nanoY = primary.nanoY;
       try {
-        hydra.tick(dt);
+        tickHydra(hydra, dt);
       } finally {
         window.nanoX = x;
         window.nanoY = y;
