@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.9] - 2026-12-29
+
+MOD Spring Impulse uses shaped onset strength independently of smoothing. Audio Hit drives Spring Target and Follower for 50 ms. Follower Attack and Release display milliseconds to 95% convergence without changing stored time constants. See [Dynamics consistency](docs/DYNAMICS_CONSISTENCY.md).
+
 ## [1.2.2-portable.biotech.8] - 2026-12-29
 
 MOD Spring now uses an analytical solver shared with the [runtime Dynamics API v1](docs/RUNTIME_DYNAMICS.md). Sketches can create independent springs with per-output frame snapshots, live tuning and automatic disposal. Existing impulses may feel stronger because the new solver removes frame-dependent damping. No preset or profile conversion is required.
