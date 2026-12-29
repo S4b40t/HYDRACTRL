@@ -875,6 +875,7 @@ async function init() {
     dualEnabled = Boolean(
       initialDesktop?.dualOutputAvailable && initialDesktop?.settings.outputB?.enabled,
     );
+    await link?.ready;
     const initialLane = performanceContexts.get("a");
     const resumeA =
       urlSketch === null &&

@@ -3,6 +3,7 @@ import {
   createLinkTimeline,
   linkBeatPeriod,
   projectLink,
+  validAnchor,
   wrapBeat,
 } from "../../../desktop/src/shared/linkClock.js";
 
@@ -17,8 +18,23 @@ export function createLinkReader({ now = () => performance.now() * 1000, wall = 
   let lastBeat = 0;
 
   function update(next, sentUs, endedUs) {
+    if (
+      next?.version !== 1 ||
+      !validAnchor(next.anchor) ||
+      !Number.isSafeInteger(next.clockEpoch) ||
+      next.clockEpoch < 0 ||
+      ![sentUs, endedUs, next.mainUs].every(
+        (n) => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER,
+      ) ||
+      next.anchor.atUs > next.mainUs ||
+      (packet &&
+        (next.clockEpoch < packet.clockEpoch ||
+          endedUs < receivedUs ||
+          next.mainUs < packet.mainUs))
+    )
+      return false;
     const rtt = endedUs - sentUs;
-    if (next?.version !== 1 || rtt < 0 || rtt > LINK_STALE_US) return false;
+    if (rtt < 0 || rtt > LINK_STALE_US) return false;
     if (
       !packet ||
       next.clockEpoch !== packet.clockEpoch ||
@@ -41,6 +57,8 @@ export function createLinkReader({ now = () => performance.now() * 1000, wall = 
     const anchor = packet?.anchor ?? fallback;
     const atUs = packet ? localUs - offsetUs : localUs;
     const loc = projectLink(anchor, atUs);
+    // Clamp against published beats only. Never extrapolate the old tempo
+    // across an unseen suspension after a new anchor has already arrived.
     lastBeat = Math.max(lastBeat, loc.beat);
     const stale =
       packet?.enabled &&
@@ -55,6 +73,7 @@ export function createLinkReader({ now = () => performance.now() * 1000, wall = 
       status,
       synced: status === "synced",
       epoch: anchor.epoch,
+      clockEpoch: packet?.clockEpoch ?? 0,
       atUs: localUs,
     };
   }
@@ -65,6 +84,7 @@ export function createLinkReader({ now = () => performance.now() * 1000, wall = 
 /** One trigger cursor per visual effect. Never replay missed or regridded beats. */
 export function createLinkBeatTrigger(read) {
   let epoch = null;
+  let clockEpoch;
   let highest = Number.NEGATIVE_INFINITY;
   let lastTriggerUs = Number.NEGATIVE_INFINITY;
   let previousPeriod = Number.POSITIVE_INFINITY;
@@ -72,7 +92,8 @@ export function createLinkBeatTrigger(read) {
   return () => {
     const view = read();
     const index = Math.floor(view.grid);
-    if (!view.synced || view.epoch !== epoch) {
+    if (!view.synced || view.epoch !== epoch || view.clockEpoch !== clockEpoch) {
+      clockEpoch = view.clockEpoch;
       epoch = view.synced ? view.epoch : null;
       highest = Math.max(highest, index);
       blockedThroughUs = lastTriggerUs + Math.min(previousPeriod, linkBeatPeriod(view.bpm)) / 2;
@@ -131,9 +152,13 @@ export function installLinkClient(target, bridge = target.hydractrlLinkTiming) {
     }
     if (!disposed) timer = setTimeout(poll, packet?.enabled ? 100 : 350);
   }
-  poll();
+  const first = poll();
 
   return {
+    ready: Promise.race([
+      first,
+      new Promise((resolve) => setTimeout(resolve, LINK_STALE_US / 1000)),
+    ]),
     api,
     dispose() {
       disposed = true;

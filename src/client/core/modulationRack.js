@@ -1,4 +1,5 @@
 import { intensity, normalizeMod, processor } from "./modulation.js";
+import { coordinate } from "./musicalClock.js";
 export function sameMod(a, b, d) {
   if (!a || !b) return !a && !b;
   const normalized = (c) => normalizeMod({ order: "Curve first", bipolar: false, ...c }, d);
@@ -29,13 +30,13 @@ export function resolveMod(meta, d) {
 }
 export function rack(clock, audio, metadata) {
   const entries = new Map();
-  let beat = 0,
-    at = 0;
+  const start = clock?.read?.();
+  let origin = coordinate(start?.beat, null);
+  let position = 0;
   function configure(item, c) {
-    const signature = JSON.stringify(c);
-    if (signature === item.signature) return;
+    if (sameMod(item.config, c, item.d)) return;
     const process = c && c.enabled !== false ? processor(item.d, c) : null;
-    Object.assign(item, { signature, process, config: c, reading: null });
+    Object.assign(item, { process, config: c, reading: null });
   }
   function define(d, get) {
     const item = { d, get };
@@ -44,18 +45,21 @@ export function rack(clock, audio, metadata) {
     return () => {
       const manual = get();
       if (!item.process) return manual;
-      const time = clock.read();
-      if (time.elapsed > at) {
-        beat += ((time.elapsed - at) * time.bpm) / 60;
-        at = time.elapsed;
-      }
+      const time = clock?.read?.();
+      const beat = coordinate(time?.beat, null);
+      if (beat !== null) origin ??= beat;
+      // Sketch clocks include the pre-setup origin. Standalone racks start at construction.
+      position = Math.max(
+        position,
+        coordinate(time?.localBeat, beat === null ? position : beat - origin),
+      );
       const c = item.config;
       const dedicated = entries.get(c.modId ?? d.modId);
       const amount = dedicated?.get() ?? 1;
       const react = entries.get(c.reactId ?? "react")?.get() ?? 1;
       item.reading = item.process(
         manual,
-        { ...time, localBeat: beat },
+        { ...time, localBeat: position },
         audio?.fft,
         dedicated && c.bipolar ? intensity(Math.round(amount * 127), true) : amount,
         react,
