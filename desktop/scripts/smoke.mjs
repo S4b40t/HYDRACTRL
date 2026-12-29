@@ -639,7 +639,18 @@ async function main() {
             'target().click();return enable.textContent==="Create modulation" && panel.querySelectorAll(".targets button").length===3',
           ),
         );
-        await modUI('enable.click();click("Glide");return true');
+        check(
+          "Follower displays and edits milliseconds to 95%",
+          await modUI(`
+            enable.click();click("Punch");
+            const field=name=>Array.from(panel.querySelectorAll(".fields label")).find(l=>l.textContent===name+" (ms to 95%)").querySelector("input");
+            const ok=Math.abs(field("Attack").valueAsNumber-10*Math.log(20))<0.001 &&
+              Math.abs(field("Release").valueAsNumber-420*Math.log(20))<0.001;
+            field("Attack").value="250";field("Attack").dispatchEvent(new Event("change"));
+            const edited=field("Attack").valueAsNumber===250;
+            click("Glide");return ok&&edited;
+          `),
+        );
         await sleep(500);
         check(
           "Created configuration stays off",

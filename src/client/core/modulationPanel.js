@@ -1,4 +1,5 @@
 import { scene } from "./collection.js";
+import { followerDuration } from "./followerDuration.js";
 import { snapshot } from "./library.js";
 import { modWindow } from "./modWindow.js";
 import { compatible, detectors, normalizeMod, repeat, waves } from "./modulation.js";
@@ -300,13 +301,16 @@ export function modulationPanel({ store, contexts, events, send }) {
       }
       const label = document.createElement("label"),
         el = document.createElement(options[k] ? "select" : "input");
-      const unit = ["gap", "smoothing", "attack", "release"].includes(k)
-        ? " s"
-        : k === "period"
-          ? c.source === "Tempo"
-            ? " beats"
-            : " s"
-          : "";
+      const duration = k === "attack" || k === "release";
+      const unit = duration
+        ? " (ms to 95%)"
+        : ["gap", "smoothing"].includes(k)
+          ? " s"
+          : k === "period"
+            ? c.source === "Tempo"
+              ? " beats"
+              : " s"
+            : "";
       label.textContent =
         k[0].toUpperCase() + k.slice(1).replace(/[A-Z]/g, (m) => " " + m.toLowerCase()) + unit;
       if (k === "bipolar") label.className = "inline-toggle";
@@ -346,6 +350,12 @@ export function modulationPanel({ store, contexts, events, send }) {
       else el.value = c[k] ?? options[k]?.[0];
       el.onchange = () =>
         edit(k, k === "bipolar" ? el.checked : options[k] ? el.value : el.valueAsNumber);
+      if (duration) followerDuration(el, c[k], (value) => edit(k, value));
+      if (k === "smoothing" && c.dynamics === "Spring" && c.excitation === "Impulse") {
+        el.disabled = true;
+        label.title =
+          "Impulse uses onset strength directly. Smoothing applies to continuous motion.";
+      }
       label.append(el);
       fields.append(label);
       if (k === "order") {

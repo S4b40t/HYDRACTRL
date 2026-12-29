@@ -1,3 +1,4 @@
+import { hitDrive } from "./hitDrive.js";
 import { coordinate, tempo } from "./musicalClock.js";
 import { advanceSpring, angularFrequency } from "./spring.js";
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -136,6 +137,9 @@ export function processor(d, input) {
     omega = 0,
     side = 1,
     on = false;
+  const impulse = c.dynamics === "Spring" && c.excitation === "Impulse";
+  const audioHit = c.source === "Audio" && c.wave === "Hit";
+  const pulse = audioHit && !impulse && c.dynamics !== "Direct" ? hitDrive(c) : null;
   const spring = { x: 0, v: 0 };
   return (manual, clock, bands, mod = 1, react = 1, bypass = false) => {
     const t = coordinate(clock?.elapsed, Number.isFinite(last) ? last : 0),
@@ -181,26 +185,31 @@ export function processor(d, input) {
             : t;
       signal = waveform(c, time);
     }
+    const event = audioHit && signal === 1 && t !== last;
     if (c.polarity === "Bipolar" && c.wave !== "Deviation") signal = 2 * signal - 1;
     if (c.polarity === "Negative") signal = -signal;
     const curve = (y) => Math.sign(y) * Math.abs(y) ** c.curve;
     const target = c.order === "Legacy" ? signal : curve(signal);
-    smooth += c.smoothing ? (target - smooth) * (1 - Math.exp(-dt / c.smoothing)) : target - smooth;
-    const onset = Math.abs(signal) > 0.001;
+    if (!impulse && !pulse)
+      smooth += c.smoothing
+        ? (target - smooth) * (1 - Math.exp(-dt / c.smoothing))
+        : target - smooth;
+    const onset = audioHit ? event : Math.abs(signal) > 0.001;
     if (onset && !on) side = manual < (d.max + d.min) / 2 ? 1 : -1;
-    if (reason) {
+    if (pulse) x = pulse(t, bpm, event, reason);
+    else if (reason) {
       x = 0;
       spring.x = spring.v = drive = omega = 0;
       smooth = 0;
     } else if (c.dynamics === "Spring") {
       const w = angularFrequency(c, bpm);
-      const impulse = c.excitation === "Impulse";
+
       // Advance the previous sample first. A new onset changes velocity now,
       // never during the preceding frame (or a synthetic startup interval).
       if (omega) advanceSpring(spring, drive, omega, c.damping, dt);
       omega = w;
       drive = impulse ? 0 : smooth;
-      if (impulse && onset && !on) spring.v += w * smooth;
+      if (impulse && onset && !on) spring.v += w * target;
       x = spring.x;
     } else if (c.dynamics === "Follower") {
       const tau = smooth > x ? c.attack : c.release;

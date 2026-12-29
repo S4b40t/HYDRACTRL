@@ -70,7 +70,7 @@ export function motionControls(c, edit) {
   const help = document.createElement("small");
   const explanation =
     c.dynamics === "Follower"
-      ? "Attack sets rise time. Release sets fall time."
+      ? "Attack and release show milliseconds to close 95% of the distance."
       : c.dynamics === "Spring"
         ? "Frequency sets speed. Higher damping reduces bounce."
         : "Smoothing softens abrupt changes.";
