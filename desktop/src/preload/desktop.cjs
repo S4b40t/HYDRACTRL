@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld("hydractrlDesktop", {
   startOutput: (id) => invoke("desktop:start-output", id),
   stopOutput: (id) => invoke("desktop:stop-output", id),
   toggleOutput: () => invoke("desktop:toggle-output"),
+  rebuildOutput: (draft) => invoke("desktop:rebuild-output", draft),
   restartOutput: () => invoke("desktop:restart-output"),
   updateSettings: (partial) => invoke("desktop:update-settings", partial),
   openSettings: (section) => invoke("desktop:open-settings", section),

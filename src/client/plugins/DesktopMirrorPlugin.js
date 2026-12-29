@@ -190,7 +190,18 @@ export function createDesktopMirrorPlugin(options = {}) {
       }
 
       /** Render on the main instance again, with the last sketch that worked unless told otherwise. */
+      const rebuildingHeads = new Set();
+      let rebuilding = false;
+      const offRebuild = ctx.events.on("setup:execution", (state) => {
+        if (state.rebuilding === undefined) return;
+        if (state.rebuilding) rebuildingHeads.add(state.outputId);
+        else rebuildingHeads.delete(state.outputId);
+        if (state.outputId !== "a") return;
+        rebuilding = state.rebuilding || !!state.failed;
+        if (state.rebuilding) invalidate("a");
+      });
       function deactivate(reason, { restore = true } = {}) {
+        if (rebuilding) return;
         if (!active) return;
         active = false;
         framesSinceReady = 0;
@@ -218,6 +229,7 @@ export function createDesktopMirrorPlugin(options = {}) {
       function onFrame(id, frame) {
         try {
           if (disposed) return;
+          if (rebuildingHeads.has(id)) return;
           const isA = id === "a";
           if (dual) {
             const status = isA ? aStatus : bStatus;
@@ -291,6 +303,8 @@ export function createDesktopMirrorPlugin(options = {}) {
         });
         if (sketch.preview) return result;
         if (result.reason === "no-output") {
+          if (rebuilding)
+            return { success: false, message: "Desktop output unavailable. Rebuild required." };
           // The output is gone: render here again and run the sketch here
           deactivate("the output went away", { restore: false });
           return execute(ctx.hydra, sketch);
@@ -373,6 +387,7 @@ export function createDesktopMirrorPlugin(options = {}) {
 
       const offRun = ctx.events.on("sketch:run", (sketch) => {
         if (sketch?.outputId === "b") return;
+        rebuilding = false;
         if (!active) transforms = undefined;
         lastGood = { setup: sketch?.setup || "", main: sketch?.main || "" };
         if (sketch?.metadata) lastGood.metadata = sketch.metadata;
@@ -421,6 +436,7 @@ export function createDesktopMirrorPlugin(options = {}) {
           unsubscribe?.();
           offRun();
           offFocus();
+          offRebuild();
           offSecondary();
           if (dual) bridge.mirror.stop("b").catch(() => {});
           timers.clearInterval(stallTimer);

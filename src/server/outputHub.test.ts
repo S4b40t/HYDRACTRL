@@ -495,6 +495,22 @@ describe("createOutputHub", () => {
   });
 });
 
+test("cold reconnect never receives cached or republished code and routes private parameters", () => {
+  const hub = createOutputHub();
+  join(hub, "c", "controller");
+  hub.message("c", SKETCH);
+  const viewer = join(hub, "viewer", "output");
+  for (const cold of ["armed", "armed", "private-run"]) {
+    const replies = join(hub, "cold");
+    hub.message("cold", { type: "hello", role: "output", primary: true, cold });
+    hub.message("c", SKETCH);
+    expect(replies.some((m) => m.type === "sketch")).toBe(false);
+    hub.message("c", { type: "parameters", parameterRun: "private-run", values: [["Rate", 1]] });
+    expect(replies.some((m) => m.type === "parameters")).toBe(cold === "private-run");
+    expect(viewer.some((m) => m.type === "parameters")).toBe(false);
+    hub.disconnect("cold");
+  }
+});
 describe("primary outputs", () => {
   test("count once they have a sketch to show", () => {
     const hub = createOutputHub();

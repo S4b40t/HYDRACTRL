@@ -1,7 +1,8 @@
+import { notify, notifyError } from "./notify.js";
+import { setupStatus } from "./setupExecution.js";
 import { comparison, exportSetup, label, readSetup } from "./setupFiles.js";
-import { notifyError, notify } from "./notify.js";
 
-export function setupPanel({ store, dual, contexts, editor, tabs, events, mount }) {
+export function setupPanel({ store, dual, contexts, editor, tabs, events, mount, rebuild }) {
   const focus = contexts.focused;
   const panel = document.createElement("div");
   panel.className = "setup-tools";
@@ -9,6 +10,18 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount 
     '<strong></strong><button class="mode"></button><button>Import Setup</button><button>Export Setup</button>';
   mount.before(panel);
   const [mode, load, save] = panel.querySelectorAll("button");
+  const indicators = ["a", "b"].map((id) => {
+    const span = document.createElement("span");
+    span.className = "setup-execution";
+    panel.append(span);
+    return { span, id };
+  });
+  const action = document.createElement("button");
+  if (rebuild) {
+    action.textContent = "Rebuild & Run";
+    action.onclick = () => rebuild(focus());
+    panel.append(action);
+  }
   const badge = document.querySelector('[data-tab="setup"].editor-tab');
   const target = () =>
     store.shared ? "Shared · A + B" : "Independent · Output " + focus().toUpperCase();
@@ -16,11 +29,28 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount 
   function refresh() {
     panel.hidden = tabs.current() !== "setup";
     panel.firstChild.textContent = label(store.read(focus()));
+    for (const { span, id } of indicators) {
+      span.hidden = id === "b" && !dual();
+      if (span.hidden) continue;
+      const status = setupStatus(contexts.get(id), store.read(id));
+      span.textContent = id.toUpperCase() + " · " + status;
+      span.title =
+        "Output " +
+        id.toUpperCase() +
+        " Setup execution. " +
+        status +
+        ". Separate from saving. Unused GLSL is unverified.";
+    }
+    action.disabled = !!contexts.get(focus()).rebuilding;
+    action.title = "Replace Output " + focus().toUpperCase() + " and clear feedback history";
     mode.textContent = target();
     mode.title = store.shared ? "Switch to Independent" : "Switch to Shared";
     const pending = (dual() ? ["a", "b"] : ["a"]).filter((id) => {
-      const running = contexts.get(id).running;
-      return running && running.setup !== store.read(id);
+      const lane = contexts.get(id);
+      return (
+        lane.lostRenderer ||
+        (lane.executedSetup !== undefined && lane.executedSetup !== store.read(id))
+      );
     });
     badge.textContent = pending.length
       ? "Setup · rerun " + pending.join("+").toUpperCase()
@@ -38,7 +68,13 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount 
     }
   }
   editor.onUpdate(sync);
-  for (const event of ["sketch:run", "performance:connect", "performance:disconnect"])
+  for (const event of [
+    "setup:execution",
+    "performance:focus",
+    "sketch:run",
+    "performance:connect",
+    "performance:disconnect",
+  ])
     events.on(event, refresh);
   const replace = () => {
     if (tabs.current() === "setup") editor.setCode(store.read(focus()));

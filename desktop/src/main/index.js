@@ -1,12 +1,3 @@
-/**
- * HYDRACTRL desktop: entry point of the Electron main process.
- *
- * Wires the pieces together: a logger, persisted settings, the window
- * manager, the server manager (attach or spawn the HYDRACTRL server), the
- * output manager (Syphon/Spout texture sharing), the media library (images
- * and videos dropped on the editor), the menu and the IPC surface for the
- * windows. All state changes fan out through `broadcast()`.
- */
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import net from "node:net";
@@ -26,6 +17,16 @@ import {
   session,
   shell,
 } from "electron";
+/**
+ * HYDRACTRL desktop: entry point of the Electron main process.
+ *
+ * Wires the pieces together: a logger, persisted settings, the window
+ * manager, the server manager (attach or spawn the HYDRACTRL server), the
+ * output manager (Syphon/Spout texture sharing), the media library (images
+ * and videos dropped on the editor), the menu and the IPC surface for the
+ * windows. All state changes fan out through `broadcast()`.
+ */
+import { rebuildRenderer } from "./rebuild.js";
 
 import {
   APP_ID,
@@ -669,6 +670,40 @@ function main(portable) {
             outputFor(id)?.stop();
           },
           toggleOutput: () => outputManager?.toggle() ?? false,
+          async rebuildOutput(draft) {
+            const parent = windows.getMainWindow();
+            if (this.sender !== parent?.webContents || this.frame !== this.sender.mainFrame)
+              throw Error("Controller required");
+            const list =
+              process.platform === "win32"
+                ? (await import("@napolab/texture-bridge-core")).listSenders
+                : null;
+            return rebuildRenderer(
+              outputFor(draft.outputId),
+              draft,
+              async () => {
+                if (process.platform !== "win32") return true;
+                const { response } = await dialog.showMessageBox(parent, {
+                  type: "warning",
+                  buttons: ["Cancel", "Rebuild & Run"],
+                  defaultId: 0,
+                  cancelId: 0,
+                  message: "Rebuild Output " + draft.outputId.toUpperCase() + "?",
+                  detail:
+                    "This will temporarily interrupt its Spout sender and clear its feedback history. The current Setup and Sketch will be executed in a fresh renderer. The other output will continue running.",
+                });
+                return response === 1;
+              },
+              list,
+            ).catch((error) => {
+              log.error("Rebuild Output " + draft.outputId + ": " + error.message);
+              return {
+                success: false,
+                message: error.message,
+                rendererUnavailable: !!error.rendererUnavailable,
+              };
+            });
+          },
           restartOutput: () => outputManager?.restart() ?? false,
           updateSettings: (partial) => {
             const { output, outputB, server, media, codeOverlay } = partial ?? {};

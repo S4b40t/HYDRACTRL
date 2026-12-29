@@ -58,6 +58,7 @@ export interface HelloMessage {
   role: ClientRole;
   /** An output that runs the interface's sketches itself (the desktop app's own). */
   primary?: boolean;
+  cold?: string;
 }
 
 export interface SketchMessage {
@@ -166,7 +167,13 @@ export interface ErrorMessage {
   message: string;
 }
 
+interface ExecutionNotice {
+  type: "executed";
+  parameterRun: string;
+  success: boolean;
+}
 export type IncomingMessage =
+  | ExecutionNotice
   | HelloMessage
   | SketchMessage
   | StateMessage
@@ -199,6 +206,8 @@ export interface OutputErrorMessage {
 }
 
 export type OutgoingMessage =
+  | ExecutionNotice
+  | { type: "cold-ready"; cold: string }
   | SketchMessage
   | StateMessage
   | ParametersMessage
@@ -219,6 +228,7 @@ interface HubClient {
   primary: boolean;
   /** A primary output that was sent a sketch to show. */
   hasSketch: boolean;
+  cold?: string;
   send: (text: string) => void;
 }
 
@@ -323,7 +333,11 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
   switch (message.type) {
     case "hello":
       if (message.role === "output" && message.primary === true) {
-        return { type: "hello", role: "output", primary: true };
+        const cold =
+          typeof message.cold === "string" && /^[\w.-]{1,96}$/.test(message.cold)
+            ? message.cold
+            : null;
+        return { type: "hello", role: "output", primary: true, ...(cold ? { cold } : {}) };
       }
       if (message.role === "controller" || message.role === "output") {
         return { type: "hello", role: message.role };
@@ -496,6 +510,10 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       if (typeof gainDb !== "number" || !Number.isFinite(gainDb)) return null;
       return { type: "audio", deviceId, label, gainDb: normalizeInputGain(gainDb) };
     }
+    case "executed":
+      return isRunId(message.parameterRun) && typeof message.success === "boolean"
+        ? { type: "executed", parameterRun: message.parameterRun, success: message.success }
+        : null;
     case "error":
       if (typeof message.message !== "string") return null;
       return { type: "error", message: message.message.slice(0, MAX_ERROR_LENGTH) };
@@ -536,7 +554,8 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
   function broadcast(role: ClientRole, message: OutgoingMessage) {
     const text = JSON.stringify(message);
     for (const client of clients.values()) {
-      if (client.role === role) safeSend(client, text);
+      if (client.role === role && !(client.cold && message.type === "sketch"))
+        safeSend(client, text);
     }
   }
 
@@ -622,13 +641,16 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
         client.primary = parsed.primary === true;
         if (parsed.role === "output") {
           log(`[output-hub] ${client.primary ? "primary " : ""}output ${id} connected`);
-          if (lastAudio) deliver(client, lastAudio);
-          if (lastSketch) {
+          if (lastAudio && !parsed.cold) deliver(client, lastAudio);
+          if (parsed.cold) deliver(client, { type: "cold-ready", cold: parsed.cold });
+          client.cold = parsed.cold;
+          if (client.cold) client.hasSketch = client.cold !== "armed";
+          if (lastSketch && !client.cold) {
             deliver(client, lastSketch);
             if (client.primary) client.hasSketch = true;
           }
           if (lastState) deliver(client, lastState);
-          if (lastParameters) deliver(client, lastParameters);
+          if (lastParameters && !client.cold) deliver(client, lastParameters);
           if (lastOverlay) deliver(client, lastOverlay);
           if (lastEditor) deliver(client, lastEditor);
           if (lastSlots) deliver(client, lastSlots);
@@ -642,7 +664,7 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
         if (parsed.parameterRun !== lastSketch?.parameterRun) lastParameters = null;
         lastSketch = parsed;
         broadcast("output", parsed);
-        if (markHasSketch(primaryOutputs())) announceOutputs();
+        if (markHasSketch(primaryOutputs().filter((c) => !c.cold))) announceOutputs();
         return true;
       case "run": {
         if (client.role !== "controller") return false;
@@ -672,6 +694,15 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
         return true;
       }
       case "parameters":
+        if (client.role === "controller") {
+          const privateTargets = primaryOutputs().filter(
+            (c) => c.cold === parsed.parameterRun && c.cold !== "armed" && c.cold,
+          );
+          if (privateTargets.length) {
+            for (const target of privateTargets) deliver(target, parsed);
+            return true;
+          }
+        }
         if (client.role !== "controller" || parsed.parameterRun !== lastSketch?.parameterRun) {
           return false;
         }
@@ -694,6 +725,11 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
         else if (parsed.type === "slots") lastSlots = parsed;
         else if (parsed.type === "audio") lastAudio = parsed;
         broadcast("output", parsed);
+        return true;
+      case "executed":
+        if (!client.primary || client.cold || parsed.parameterRun !== lastSketch?.parameterRun)
+          return false;
+        broadcast("controller", parsed);
         return true;
       case "error":
         if (client.role !== "output") return false;

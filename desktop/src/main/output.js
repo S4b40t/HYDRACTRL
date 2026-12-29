@@ -187,6 +187,10 @@ export function createOutputManager({
 
   function handleCrash(current, reason) {
     if (bridge !== current) return;
+    if (api.rebuilding || quarantined) {
+      stop(true);
+      return;
+    }
     const time = now();
     crashTimes = crashTimes.filter((t) => time - t < crashWindowMs);
     crashTimes.push(time);
@@ -229,7 +233,10 @@ export function createOutputManager({
     watchPreview(current);
   }
 
-  async function start() {
+  let cold = null;
+  let quarantined = false;
+  async function start(rebuildId = null) {
+    if (api.rebuilding && !rebuildId) return false;
     if (disposed) return false;
     if (!status.available) {
       set({ state: OUTPUT_STATE.error, error: status.unavailableReason });
@@ -245,6 +252,8 @@ export function createOutputManager({
     }
 
     const settings = getSettings();
+    cold = rebuildId;
+    quarantined = false;
     const token = ++generation;
     set({
       state: OUTPUT_STATE.starting,
@@ -273,7 +282,7 @@ export function createOutputManager({
         frameRate: settings.frameRate,
         includeAlpha: settings.includeAlpha,
         // The output that runs the interface's sketches itself
-        rendererUrl: `${url}${getOutputPath(settings)}`,
+        rendererUrl: `${url}${getOutputPath(settings)}${cold ? "&rebuild=" + cold : ""}`,
         preview: { enabled: settings.preview, title: "HYDRACTRL Output Preview" },
         webPreferences: {
           backgroundThrottling: false,
@@ -311,7 +320,8 @@ export function createOutputManager({
     return true;
   }
 
-  function stop() {
+  function stop(force = false) {
+    if (api.rebuilding && force !== true && !disposed) return;
     generation += 1;
     const current = bridge;
     bridge = null;
@@ -325,6 +335,7 @@ export function createOutputManager({
       try {
         current.dispose();
       } catch (error) {
+        if (force === true) throw error;
         log.warn(`output dispose failed: ${describeError(error)}`);
       }
       log.info("output stopped");
@@ -414,7 +425,17 @@ export function createOutputManager({
     stop();
   }
 
-  return {
+  const api = {
+    rebuilding: false,
+    cancelRebuild(id) {
+      if (cold !== id) return;
+      quarantined = true;
+      if (!bridge) stop(true);
+      else
+        bridge.renderWindow.webContents
+          .executeJavaScript("window.hydractrlOutput?.cancelRebuild()")
+          .catch(() => {});
+    },
     start,
     stop,
     restart,
@@ -426,4 +447,5 @@ export function createOutputManager({
     getPrimaryContents: () => bridge?.renderWindow?.webContents ?? null,
     dispose,
   };
+  return api;
 }

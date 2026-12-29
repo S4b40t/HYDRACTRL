@@ -454,6 +454,186 @@ async function main() {
           error.split("\n")[0],
         );
       }
+      if (flag("--rebuild") && mirrored?.active) {
+        const b =
+          'BrowserWindow.getAllWindows().find(w=>w.webContents.isOffscreen()&&w.webContents.getURL().includes("outputId=b"))';
+        await inMainWindow(
+          "hydractrlDesktop.updateSettings({outputB:{enabled:true,width:1280,height:720,frameRate:60}})",
+        );
+        await inMainWindow('hydractrlDesktop.startOutput("b")');
+        for (let i = 0; i < 60 && !(await getState()).outputB?.fps; i++) await sleep(250);
+        await sleep(700);
+        await inMain(
+          'globalThis.savedBox=electron.dialog.showMessageBox;electron.dialog.showMessageBox=async(w,o)=>{if(o.defaultId!==0 || o.cancelId!==0 || !o.message.startsWith("Rebuild Output"))throw Error("Unexpected confirmation");return {response:1}}',
+        );
+        try {
+          for (const id of Array.from({ length: 16 }, (_, i) => (i % 2 ? "b" : "a"))) {
+            const target = id === "a" ? OUTPUT_WINDOW : b;
+            const sibling = id === "a" ? b : OUTPUT_WINDOW;
+            const before = await inMain("return [" + target + ".id," + sibling + ".id]");
+            const time = await inWindow(
+              sibling,
+              "sibling",
+              "window.savedFbo=hydractrlOutput.hydra.o[0].fbos[0];hydractrlOutput.hydra.synth.time",
+            );
+            const start = Date.now();
+            const draft = {
+              outputId: id,
+              sketch: {
+                metadata: { outputId: id },
+                parameterRun: "test-" + start,
+                setup:
+                  "window.coldCount=(window.coldCount||0)+1;setFunction({name:'coldProbe',type:'color',inputs:[],glsl:'return _c0 * " +
+                  (id === "a" ? "0.5" : "0.9") +
+                  ";'})",
+                main: "osc().coldProbe().out()",
+              },
+              audio: { choice: null },
+              live: { values: {} },
+            };
+            const result = await inMainWindow(
+              "hydractrlDesktop.rebuildOutput(" +
+                JSON.stringify(draft) +
+                ").catch(e=>({message:e.message}))",
+            );
+            const duration = Date.now() - start;
+            if (!result.success) throw Error(JSON.stringify(result));
+            const after = await inMain("return [" + target + ".id," + sibling + ".id]");
+            const count = await inWindow(target, id, "window.coldCount");
+            const kept = await inWindow(
+              sibling,
+              "sibling",
+              "savedFbo===hydractrlOutput.hydra.o[0].fbos[0]",
+            );
+            const resources = await inMain(`const w=${target};
+              const dbg=w.webContents.debugger;
+              dbg.attach();
+              try{
+                const dom=await dbg.sendCommand("Memory.getDOMCounters");
+                const metrics=app.getAppMetrics();
+                return {listeners:dom.jsEventListeners,windows:BrowserWindow.getAllWindows().filter(w=>w.webContents.isOffscreen()).length,renderers:metrics.filter(m=>m.type==="Tab").length,gpuProcessKB:metrics.find(m=>m.type==="GPU")?.memory.workingSetSize};
+              }finally{dbg.detach()}`);
+            const media = await inWindow(
+              target,
+              id,
+              `({audio:hydractrlOutput.hydra.synth.a?.context?.state,tracks:hydractrlOutput.hydra.s.flatMap(s=>s.src?.srcObject?.getTracks()??[]).length,contexts:[...document.querySelectorAll("#hydra-canvas canvas")].filter(canvas=>canvas===hydractrlOutput.hydra.regl._gl.canvas&&!hydractrlOutput.hydra.regl._gl.isContextLost()).length})`,
+            );
+            const advanced = await inWindow(sibling, "sibling", "hydractrlOutput.hydra.synth.time");
+            check(
+              "cold " + id,
+              result.success &&
+                count === 1 &&
+                kept &&
+                resources.windows === 2 &&
+                media.contexts === 1 &&
+                before[0] !== after[0] &&
+                before[1] === after[1] &&
+                advanced > time,
+              JSON.stringify({
+                before,
+                after,
+                count,
+                duration,
+                time,
+                advanced,
+                result,
+                resources,
+                media,
+              }),
+            );
+          }
+          const setup = (body) =>
+            "window.coldCount=(window.coldCount||0)+1;setFunction({name:'coldSource',type:'src',inputs:[],glsl:" +
+            JSON.stringify(body) +
+            "})";
+          const valid = setup("return vec4(_st,0.,1.);");
+          const broken = setup("return INVALID_TOKEN;");
+          await inMainWindow(`hydractrl.performance.focus("a");
+            document.querySelector('[data-tab="main"]').click();
+            window.setDraft=text=>window._editorProxy._editor.setCode(text);
+            setDraft("coldSource().out()");
+            document.querySelector('[data-tab="setup"]').click();
+            window.startCold=text=>{setDraft(text);document.querySelector(".setup-tools button:last-child").click()};
+            true`);
+          for (const [text, expected] of [
+            ["(", "Failed"],
+            [broken, "Failed"],
+            [valid, "Current"],
+            [
+              valid + ";setFunction({name:'unusedBad',type:'src',inputs:[],glsl:'invalid;'})",
+              "Current",
+            ],
+            [valid, "Modified since execution"],
+          ]) {
+            const before = await inMain("return " + OUTPUT_WINDOW + ".id");
+            await inMainWindow("startCold(" + JSON.stringify(text) + ");true");
+            if (expected === "Modified since execution") {
+              await inMainWindow("document.getElementById('run-btn').click();true");
+              const blocked = await inMainWindow(
+                "document.querySelector('.error-notification')?.textContent",
+              );
+              check(
+                "ordinary Run blocked while rebuilding",
+                blocked?.includes("rebuilding"),
+                blocked,
+              );
+            }
+            if (expected === "Modified since execution")
+              await inMainWindow(
+                "setDraft(" +
+                  JSON.stringify(valid + " // newer") +
+                  ");hydractrl.performance.focus('b');true",
+              );
+            let report;
+            for (let i = 0; i < 150; i++) {
+              await sleep(100);
+              report = await inMainWindow(
+                `({status:document.querySelector(".setup-execution").textContent,focus:hydractrl.performance.getFocusedOutput(),messages:[...document.querySelectorAll(".saved-notification")].map(n=>n.textContent)})`,
+              );
+              if (!report.status.includes("Rebuilding")) break;
+            }
+            const after = await inMain("return " + OUTPUT_WINDOW + ".id");
+            check(
+              "Setup action " + expected,
+              report.status.endsWith(expected) &&
+                (text === "(" ? before === after : before !== after) &&
+                (expected !== "Modified since execution" || report.focus === "b"),
+              JSON.stringify({ before, after, report }),
+            );
+          }
+          const same = await inMain("return " + OUTPUT_WINDOW + ".id");
+          const snapshot = await inMainWindow(
+            `({focus:hydractrl.performance.getFocusedOutput(),source:_editorProxy.getTabCode("setup"),mirror:hydractrl.plugins.getApi("desktop-mirror").getStatus().active})`,
+          );
+          check(
+            "focus, draft and mirror survive replacement",
+            snapshot.focus === "b" && snapshot.source === valid + " // newer" && snapshot.mirror,
+            JSON.stringify(snapshot),
+          );
+          await inMainWindow(
+            "hydractrl.performance.focus('a');setDraft(" +
+              JSON.stringify(setup("return vec4(0.);")) +
+              ");document.getElementById('run-btn').click();true",
+          );
+          await sleep(700);
+          const conflict = await inMainWindow(
+            "document.querySelector('.error-notification')?.textContent",
+          );
+          check(
+            "ordinary modified GLSL conflicts without replacement",
+            same === (await inMain("return " + OUTPUT_WINDOW + ".id")) &&
+              conflict?.includes("Conflicting GLSL"),
+            conflict,
+          );
+          await inMainWindow(
+            "hydractrl.performance.focus('a'); document.querySelector('[data-tab=main]').click();true",
+          );
+        } finally {
+          await inMain("electron.dialog.showMessageBox=globalThis.savedBox");
+        }
+        await inMainWindow('hydractrlDesktop.stopOutput("b")');
+        await inMainWindow("hydractrlDesktop.updateSettings({outputB:{enabled:false}})");
+      }
       if (flag("--biotech") && mirrored?.active) {
         const outputB =
           'BrowserWindow.getAllWindows().find(w=>w.webContents.isOffscreen()&&w.webContents.getURL().includes("outputId=b"))';

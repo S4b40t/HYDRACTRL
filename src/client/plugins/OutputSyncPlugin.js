@@ -127,7 +127,13 @@ export function createOutputSyncPlugin(options = {}) {
         return typeof main === "string" ? { setup: "", main } : null;
       }
 
+      let quarantined = false;
+      const offRebuild = ctx.events.on("setup:execution", (state) => {
+        if (state.outputId === outputId && state.rebuilding !== undefined)
+          quarantined = state.rebuilding || !!state.failed;
+      });
       function pushSketch(sketch) {
+        if (sketch?.privateGeneration) return false;
         if (!socket || !sketch || typeof sketch.main !== "string") return false;
         const message = { type: "sketch", setup: sketch.setup || "", main: sketch.main };
         // Ran on the desktop app's own output first, which then skips it
@@ -180,11 +186,25 @@ export function createOutputSyncPlugin(options = {}) {
       }
 
       function handleMessage(message) {
+        if (message.type === "executed" && !quarantined) {
+          const current = ctx.getRunningSketch?.(outputId);
+          if (
+            current &&
+            !current.privateGeneration &&
+            current.parameterRun === message.parameterRun
+          )
+            ctx.events.emit("setup:replayed", {
+              outputId,
+              success: message.success,
+              setup: current.setup,
+            });
+        }
         if (message.type === "result") {
           settle(message.id, { ...message, runId: message.id });
         } else if (message.type === "outputs") {
           setPrimaries(Number(message.primaries) || 0);
           const count = Number(message.count) || 0;
+          if (quarantined) outputCount = count;
           if (count !== outputCount) {
             ctx.notify(
               count > outputCount
@@ -200,10 +220,14 @@ export function createOutputSyncPlugin(options = {}) {
       }
 
       const offRun = ctx.events.on("sketch:run", (sketch) => {
-        if (matches(sketch)) pushSketch(sketch);
+        if (matches(sketch)) {
+          quarantined = false;
+          pushSketch(sketch);
+        }
       });
 
       function pushCurrentSketch() {
+        if (quarantined) return false;
         const saved = ctx.getRunningSketch?.(outputId);
         const sent = pushSketch(saved ?? (outputId === "a" ? currentSketch() : null));
         if (sent) pushParameters(ctx.getSketchParameters?.(outputId));
@@ -306,6 +330,7 @@ export function createOutputSyncPlugin(options = {}) {
           disposed = true;
           setPrimaries(0);
           failPending();
+          offRebuild();
           offRun();
           offParameters();
           offOverlay();
