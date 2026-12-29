@@ -160,6 +160,8 @@ jobs:
           bunx electron-builder $args
 
       - uses: actions/upload-artifact@v6
+        # Installer artifacts in a public fork are downloadable too.
+        if: github.repository == 'dxviie/HYDRACTRL'
         with:
           name: hydractrl-desktop-${{ matrix.platform }}-${{ runner.arch }}
           path: |
