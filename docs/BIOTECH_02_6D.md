@@ -2,7 +2,7 @@
 
 ## Adapter v1 handoff for Gepeto
 
-The upstream [assignment](https://github.com/S4b40t/Biotech/blob/a10613f/docs/coda-02.6d.md), [profiles](https://github.com/S4b40t/Biotech/blob/a10613f/docs/profiles.md), [controls](https://github.com/S4b40t/Biotech/blob/a10613f/docs/controls.md) and [MOD](https://github.com/S4b40t/Biotech/blob/a10613f/docs/modulation.md) define the integration boundary. The host proposes the following opt-in JSON layout pending Gepeto's confirmation. No migration.
+The upstream [assignment](https://github.com/S4b40t/Biotech/blob/3b7b863/docs/coda-02.6d.md), [profiles](https://github.com/S4b40t/Biotech/blob/3b7b863/docs/profiles.md), [controls](https://github.com/S4b40t/Biotech/blob/3b7b863/docs/controls.md) and [MOD](https://github.com/S4b40t/Biotech/blob/3b7b863/docs/modulation.md) define the integration boundary. Gepeto approved the following opt-in JSON layout as the initial storage contract. No migration.
 
 Set Bank metadata.biotech.library to `biotech-profile-v1`. Trusted bundled code calls `registerLibrary(id, {version:1, validate(meta), resolve(meta)})`. No Setup, external callback from JSON or live processor runs in the editor. Unknown libraries retain structural editing. Specimen 01 keeps its existing adapter.
 
@@ -18,7 +18,23 @@ The host passes the selected outputId, bankId, sceneId, instrument key, Bank and
 
 The module reference is optional. A dangling reference fails. Preset parameters accept expressive initial only. Existing runtime preset values are separate acquisition data. For MOD the highest complete modulation[id] wins from preset through module. Descriptor defaults remain runtime-only. The adapter does not infer descriptors from sketch code.
 
-The pinned static extraction in biotechProfile.js uses Biotech a10613f (alpha.33), 04-Instrumentation sections 04.01 and 04.02, with clamp and centerDeadband from 01-Principia. The host exposes already computed template behavior on the plan for implicit rows. Keep the upstream profile function authoritative. Replace the extraction with Gepeto's versioned standalone export when available. Storage mapping, upstream export and live orchestrator adoption remain open.
+## Updating the standalone resolver
+
+HYDRACTRL bundles the named profile export from vendor/biotech/biotech-profile-v1.mjs unchanged. The upstream plan.behavior supplies implicit rows. No Biotech checkout, installation or network access is required for normal builds, tests or runtime. Live orchestrator adoption remains separate.
+
+[Source pin](../vendor/biotech/source.json) records the repository, commit, package version and generated SHA-256. From the HYDRACTRL root, verify with a clean trusted Biotech checkout at the pinned revision (Node 22+).
+
+```sh
+git clone https://github.com/S4b40t/Biotech.git .tools/biotech-source
+git -C .tools/biotech-source checkout --detach 3b7b86305067478702d22c3385bdac4bc2c775d9
+node scripts/sync-biotech-profile.mjs .tools/biotech-source
+```
+
+For an update, check out the reviewed revision, then append its full 40-character commit ID to the sync command. Only that form writes the module and manifest. The script runs the upstream npm build entry point. Repeat without the ID for byte comparison, run the tests below and review both vendored files before committing. Keep this checkout example aligned with the pin.
+
+```sh
+bun test src/client/core/biotechProfile.test.js src/client/core/integration26.test.js
+```
 
 Resolution returns value, origins indexed by JSON-encoded path arrays, owners with document id, absolute metadata path and layer, and masked definitions. Arrays and MOD configurations are atomic. Reset deletes one owned field below the current draft root and prevalidates the result. CodeMirror history provides Undo. The normal recovery cache holds drafts locally. Only Save or Save & Apply writes the collection.
 
