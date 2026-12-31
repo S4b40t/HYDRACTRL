@@ -63,12 +63,12 @@ export function configuration(store, storage, library) {
       doc.text = text;
       storage.setItem(key, JSON.stringify({ base: doc.base, text }));
     };
-    doc.validate = () => {
+    doc.validate = (text = doc.text) => {
       const next = structuredClone(store.data);
       const { owner, value } = inspect(next, id, path);
       if (JSON.stringify(value) !== doc.base)
         throw Error("Stale draft. Copy edits before reloading.");
-      const parsed = strictJSON(doc.text);
+      const parsed = strictJSON(text);
       if (path.length)
         path.slice(0, -1).reduce((v, k) => v[k], owner.metadata)[path.at(-1)] = parsed;
       else owner.metadata = parsed;

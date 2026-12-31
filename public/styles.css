@@ -1418,3 +1418,10 @@ dialog.setup-tools::backdrop { background: #0009; }
 .resolved-values [data-origin]{display:inline-block;white-space:nowrap;font-weight:600;border-radius:5px;padding:3px 6px;background:#293747;color:#b8d9ff}
 .resolved-values [data-origin="instrument"]{background:#143e39;color:#85ecd2}
 .resolved-values [data-origin="scene"]{background:#463422;color:#ffcf93}
+
+.resolved-values caption {text-align:left;padding:12px 6px;color:var(--color-text-primary);font-weight:600}
+.resolved-values [data-origin="module"]{background:#363252;color:#d3c6ff}
+.resolved-values [data-origin="preset"]{background:#502948;color:#ffc0e6}
+.resolved-values [data-origin="implicit"]{background:#303338;color:#d1d4db;font-weight:400}
+.resolved-values :is(td,th):last-child {text-align:right}
+.resolved-values tbody tr:hover {background:rgba(var(--color-contrast-rgb),.05)}

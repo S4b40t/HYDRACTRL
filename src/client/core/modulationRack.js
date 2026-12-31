@@ -28,7 +28,7 @@ export function resolveMod(meta, d) {
     d.modulation
   );
 }
-export function rack(clock, audio, metadata) {
+export function rack(clock, audio, metadata, frame) {
   const entries = new Map();
   const start = clock?.read?.();
   let origin = coordinate(start?.beat, null);
@@ -38,40 +38,68 @@ export function rack(clock, audio, metadata) {
     const process = c && c.enabled !== false ? processor(item.d, c) : null;
     Object.assign(item, { process, config: c, reading: null });
   }
+  let update = 0;
+  function invalidate() {
+    for (const item of entries.values()) item.reading = null;
+  }
   function define(d, get) {
     const item = { d, get };
     entries.set(d.id, item);
     configure(item, resolveMod(metadata, d));
-    return () => {
-      const manual = get();
-      if (!item.process) return manual;
-      const time = clock?.read?.();
-      const beat = coordinate(time?.beat, null);
-      if (beat !== null) origin ??= beat;
-      // Sketch clocks include the pre-setup origin. Standalone racks start at construction.
-      position = Math.max(
-        position,
-        coordinate(time?.localBeat, beat === null ? position : beat - origin),
-      );
-      const c = item.config;
-      const dedicated = entries.get(c.modId ?? d.modId);
-      const amount = dedicated?.get() ?? 1;
-      const react = entries.get(c.reactId ?? "react")?.get() ?? 1;
-      item.reading = item.process(
+    invalidate();
+    return () => read(d.id).effective;
+  }
+  function read(id) {
+    const item = entries.get(id);
+    if (!item) return undefined;
+    const time = frame?.() ?? clock?.read?.();
+    if (frame && item.reading && item.time === time) return item.reading;
+    const manual = item.get(),
+      { d } = item,
+      bypass = !!item.bypass;
+    const active = !!item.process && !bypass;
+    const identity = { frame: time?.index, update: ++update, active, inactive: !active, bypass };
+    item.time = time;
+    if (!item.process) {
+      item.reading = Object.freeze({
+        ...identity,
         manual,
-        { ...time, localBeat: position },
-        audio?.fft,
-        dedicated && c.bipolar ? intensity(Math.round(amount * 127), true) : amount,
-        react,
-        item.bypass,
-      );
-      return item.reading.effective;
-    };
+        effective: manual,
+        requested: 0,
+        delta: 0,
+        audioDelta: 0,
+        saturated: false,
+        reason: item.config ? "Disabled" : "Not configured",
+      });
+      return item.reading;
+    }
+    const beat = coordinate(time?.beat, null);
+    if (beat !== null) origin ??= beat;
+    // Sketch clocks include the pre-setup origin. Standalone racks start at construction.
+    position = Math.max(
+      position,
+      coordinate(time?.localBeat, beat === null ? position : beat - origin),
+    );
+    const c = item.config;
+    const dedicated = entries.get(c.modId ?? d.modId);
+    const amount = dedicated?.get() ?? 1;
+    const react = c.source === "Audio" ? (entries.get(c.reactId ?? "react")?.get() ?? 1) : 1;
+    const result = item.process(
+      manual,
+      { ...time, localBeat: position },
+      audio?.fft,
+      dedicated && c.bipolar ? intensity(Math.round(amount * 127), true) : amount,
+      react,
+      item.bypass,
+    );
+    item.reading = Object.freeze({ ...result, ...identity });
+    return item.reading;
   }
   function load(next) {
     const pairs = [...entries.values()].map((item) => [item, resolveMod(next, item.d)]);
     for (const [item, c] of pairs) if (c) normalizeMod(c, item.d);
     for (const [item, c] of pairs) configure(item, c);
+    invalidate();
     metadata = next;
   }
   function control({ id, op, config, bypass }) {
@@ -100,20 +128,17 @@ export function rack(clock, audio, metadata) {
           ? { ...config, enabled: false }
           : config,
       );
-    } else if (op === "bypass") item.bypass = !!bypass;
-    else if (op !== "read") throw Error("Unknown modulation request");
+    } else if (op === "bypass") {
+      if (!!item.bypass !== !!bypass) {
+        item.bypass = !!bypass;
+        item.reading = null;
+      }
+    } else if (op !== "read") throw Error("Unknown modulation request");
     return {
-      ...item.reading,
-      ...(!item.process
-        ? {
-            inactive: true,
-            manual: item.get(),
-            reason: item.config ? "Disabled" : "Not configured",
-          }
-        : {}),
-      bypass: item.bypass,
+      ...(!item.process || item.bypass || op === "bypass" ? read(id) : item.reading),
+      bypass: !!item.bypass,
       processors: [...entries.values()].filter((e) => e.process).length,
     };
   }
-  return { define, load, control };
+  return { define, load, control, read, invalidate };
 }

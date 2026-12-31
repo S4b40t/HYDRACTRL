@@ -228,7 +228,7 @@ export function processor(d, input) {
             ? manual - d.min
             : d.max - manual
           : span;
-    const requested = factor * extent,
+    const requested = bypass ? 0 : factor * extent,
       raw = manual + requested,
       pad = c.policy === "Headroom" ? span * c.headroom : 0;
     let effective = reason

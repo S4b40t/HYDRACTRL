@@ -12,13 +12,14 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
   metadata ??= {};
   let hooks = {},
     current = immutable(structuredClone(metadata));
-  const processors = rack(clock, h.synth?.a, current);
   const descriptors = new Map();
   const runtime = Object.freeze({ ...scope.runtime, outputId: current.outputId ?? "a", runId });
   const read = (fn) => runtime.guard((...args) => structuredClone(hooks[fn]?.(...args)));
+  const dynamics = createDynamics(h, runtime, clock);
+  const processors = rack(clock, h.synth?.a, current, dynamics.frame);
   const api = Object.freeze({
     version: 1,
-    dynamics: createDynamics(h, runtime, clock),
+    dynamics,
     runtime,
     clock,
     metadata: Object.freeze({
@@ -27,11 +28,12 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
       validate: read("validate"),
     }),
     parameters: {
+      read: runtime.guard(processors.read),
       define(d) {
         if (!d.id || descriptors.has(d.id)) throw Error("Duplicate or missing parameter ID");
         const get = register(d.name, d);
         descriptors.set(d.id, immutable(structuredClone(d)));
-        return processors.define(d, get);
+        return runtime.guard(processors.define(d, get));
       },
       describe: () => [...descriptors.values()],
       compatible: (a, b) =>
@@ -53,6 +55,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
             .map((d) => [d.name, values[d.id]]),
           true,
         );
+        processors.invalidate();
         return true;
       }),
     },
@@ -93,6 +96,7 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
     },
   });
   runtime.onDispose(() => {
+    processors.invalidate();
     hosts.delete(h);
     hooks = {};
   });

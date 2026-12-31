@@ -1,3 +1,4 @@
+import { isolateHistory, undo } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
@@ -5,6 +6,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, basicSetup } from "codemirror";
 import { strictJSON } from "./collection.js";
 import { associated, configuration, inspect, roots, searchMetadata } from "./configuration.js";
+import { inheritedDraft, localPath } from "./profileAdapter.js";
 import { renderResolved } from "./resolvedView.js";
 export function metadataPanel({ store, slots, events, contexts, library, preview }) {
   const find = (id) => document.getElementById(id);
@@ -193,7 +195,7 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
     navigate(root.value);
   };
   follow.onchange = refresh;
-  for (const event of ["performance:focus", "sketch:run", "slots:changed"])
+  for (const event of ["performance:focus", "sketch:run", "slots:changed", "preset:change"])
     events.on(event, refresh);
   function findAll() {
     const { bank } = inspect(store.data, doc.id, doc.path);
@@ -230,22 +232,60 @@ export function metadataPanel({ store, slots, events, contexts, library, preview
     }),
   );
   source.onclick = showSource;
+  function redraw() {
+    const { next } = doc.validate();
+    const info = library?.resolve?.(next, doc, current(), contexts.get());
+    if (!info)
+      throw Error(
+        "Library resolver unavailable for this document. Source and Changes remain available.",
+      );
+    renderResolved(
+      pre,
+      info,
+      reset,
+      attempt(() => {
+        if (undo(view)) {
+          selectView(source);
+          redraw();
+          pre.querySelector("button")?.focus({ preventScroll: true });
+        } else report("No previous edit");
+      }),
+    );
+    selectView(resolved);
+  }
+  function reset(owner) {
+    if (!localPath(doc, owner)) return;
+    return attempt(() => {
+      const insert = inheritedDraft(doc, owner);
+      doc.validate(insert);
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert },
+        annotations: isolateHistory.of("full"),
+      });
+      try {
+        redraw();
+      } catch (error) {
+        undo(view);
+        redraw();
+        throw error;
+      }
+      pre.querySelector("button")?.focus({ preventScroll: true });
+    });
+  }
   for (const [b, mode] of [
     [resolved, "resolved"],
     [changes, "changes"],
   ])
     b.onclick = attempt(() => {
       if (selectedView === b) selectView(source);
+      if (mode === "resolved") return redraw();
       const { next } = doc.validate();
-      const info = library?.resolve?.(next, doc, current());
-      if (!info && mode === "resolved") throw Error("Library resolver unavailable");
-      if (mode === "resolved") renderResolved(pre, info);
-      else
-        pre.textContent = JSON.stringify(
-          { saved: JSON.parse(doc.base), draft: strictJSON(doc.text), origins: info?.origins },
-          null,
-          2,
-        );
+      const info = library?.resolve?.(next, doc, current(), contexts.get());
+      pre.textContent = JSON.stringify(
+        { saved: JSON.parse(doc.base), draft: strictJSON(doc.text), origins: info?.origins },
+        null,
+        2,
+      );
       selectView(b);
     });
   discard.onclick = () => {
