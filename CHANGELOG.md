@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.11] - 2027-01-01
+
+Combines Rebuild & Run with execution-scoped parameters.read(), Biotech metadata editing, named palette defaults and the alpha.39 profile. Existing Setups and Collections stay in place.
+
 ## [1.2.2-portable.biotech.10] - 2026-12-29
 
 The desktop Setup toolbar adds [Rebuild & Run](docs/REBUILD_AND_RUN.md) and independent Setup execution indicators. Rebuilding interrupts the selected sender and clears its feedback history. Ordinary Run retains strict GLSL conflict checks.
