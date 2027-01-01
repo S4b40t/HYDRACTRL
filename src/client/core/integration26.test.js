@@ -263,3 +263,18 @@ test("masked ownership, implicit behavior and atomic MOD selection", () => {
   expect(() => inheritedDraft({ ...doc, id: "s" }, owner)).toThrow();
   expect(() => inheritedDraft({ ...doc, text: "{}" }, owner)).toThrow();
 });
+
+test("resolved palette metadata keeps the name until a numeric preset overrides it", () => {
+  const palette = { range: [0, 127], initial: "Solaris" };
+  const preset = { parameters: { palette: { initial: 103 } } };
+  const meta = {
+    bankId: "b",
+    sceneId: "s",
+    instrument: "i",
+    bank: { biotech: { instruments: { i: { parameters: { palette } } } } },
+    scene: { presets: [preset] },
+  };
+  expect(resolveProfiles(meta).value.parameters.palette.initial).toBe("Solaris");
+  expect(resolveProfiles({ ...meta, preset }).value.parameters.palette.initial).toBe(103);
+  expect(palette.initial).toBe("Solaris");
+});

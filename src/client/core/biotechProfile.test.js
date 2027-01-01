@@ -43,3 +43,56 @@ test("profile v1 exposes host behavior, acquisition, sampling and explicit prove
     profile({ module: { template: "choice" }, instrument: { template: "normalized" } }),
   ).toThrow();
 });
+
+test("named palette defaults preserve authored metadata and physical addresses", () => {
+  const names = [
+    "Venom",
+    "Bioluminescence",
+    "Copper",
+    "Amber",
+    "Abyss",
+    "Glacier",
+    "Ember",
+    "Nocturne",
+    "CGA 01",
+    "CGA 02",
+    "CGA 03",
+    "DOS Shell",
+    "EGA",
+    "VGA",
+    "Cybernetic",
+    "Ultraviolet",
+    "Commodore 64",
+    "ZX Spectrum",
+    "Apple II",
+    "Amstrad CPC",
+    "Workbench",
+    "Mycelium",
+    "Desert",
+    "Iridescence",
+    "Acid",
+    "Solaris",
+    "Aurora",
+    "Spectrum",
+    "Raster",
+    "Copperlist",
+    "Plasma",
+    "Vector",
+  ];
+  const palette = (initial) => profile({ module: { range: [0, 127], initial } });
+  expect(names).toHaveLength(32);
+  names.forEach((name, index) => {
+    const { plan, spec } = palette(name);
+    expect(spec.initial).toBe(name);
+    expect(plan.acquisition.default * 127).toBe(index * 4);
+  });
+  const { plan } = palette("Solaris");
+  expect(plan.acquisition.default * 127).toBe(100);
+  for (let cc = 0; cc < 128; cc++) {
+    expect(plan.sample(cc / 127)()).toBe(cc);
+    expect(palette(cc).spec.initial).toBe(cc);
+  }
+  for (const invalid of ["solariss", "solaris", "100", ""]) {
+    expect(() => palette(invalid)).toThrow();
+  }
+});

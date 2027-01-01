@@ -26,7 +26,7 @@ HYDRACTRL bundles the named profile export from vendor/biotech/biotech-profile-v
 
 ```sh
 git clone https://github.com/S4b40t/Biotech.git .tools/biotech-source
-git -C .tools/biotech-source checkout --detach 3b7b86305067478702d22c3385bdac4bc2c775d9
+git -C .tools/biotech-source checkout --detach acdc5bf2fd1ae66e338c75fbdc438f5ad09802d8
 node scripts/sync-biotech-profile.mjs .tools/biotech-source
 ```
 
