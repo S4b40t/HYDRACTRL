@@ -1,0 +1,567 @@
+{
+  "version": 2,
+  "banks": [
+    {
+      "bankIndex": 0,
+      "slots": [
+        {
+          "slotIndex": 3,
+          "id": "laboratory-specimen-04",
+          "metadata": {
+            "name": "Specimen",
+            "biotech": {
+              "instrument": "pulseWeb",
+              "overrides": {
+                "parameters": {
+                  "tint": {
+                    "initial": 0.7
+                  },
+                  "inversion": {
+                    "initial": 0
+                  },
+                  "inversionRange": {
+                    "initial": 0
+                  }
+                }
+              }
+            }
+          },
+          "code": "JTJGJTJGJTIwTEFCT1JBVE9SWSUyMDA0JTIwJTdDJTIwU3BlY2ltZW4lMjAlN0MlMjBCaW90ZWNoJTIwMi4wJTIwYWxwaGEuMzklMEElMkYlMkYlMjBTdGFzaXMlMjBob2xkcyUyMHRoZSUyMGZpZWxkLiUyMFRoZSUyMHByZXNlbnRhdGlvbiUyMGNvbnRyb2xzJTIwcmVtYWluJTIwbGl2ZS4lMEElN0IlMEElMjAlMjBjb25zdCUyMHdlYiUyMCUzRCUyMEJpb3RlY2guaW5zdHJ1bWVudCglMjJwdWxzZVdlYiUyMiklMEElMjAlMjBjb25zdCUyMCU3QiUyMHRlbnNpb24lMkMlMjBhbmdsZSUyQyUyMHpvb20lMkMlMjByZWxheGF0aW9uJTJDJTIwbWVtb3J5JTJDJTIwc3Rhc2lzJTIwJTdEJTIwJTNEJTIwd2ViJTBBJTIwJTIwY29uc3QlMjB3YXZlJTIwJTNEJTIwcmF0ZSUyMCUzRCUzRSUyME1hdGguc2luKE1hdGguUEklMjAqJTIwYmVhdFBvc2l0aW9uKCklMjAqJTIwKC4wNSUyMCUyQiUyMHJhdGUoKSkpJTBBJTIwJTIwY29uc3QlMjBkcmlmdCUyMCUzRCUyMCgpJTIwJTNEJTNFJTIwLjE2JTIwKiUyMHdlYi5kcmlmdFJhbmdlKCklMjAqJTIwd2F2ZSh3ZWIuZHJpZnRTcGVlZCklMEElMjAlMjBjb25zdCUyMHR1cm4lMjAlM0QlMjAoKSUyMCUzRCUzRSUyMHdlYi5vcmllbnRhdGlvbigpJTIwJTJCJTBBJTIwJTIwJTIwJTIwLjM1JTIwKiUyMHdlYi5yb3RhdGlvblJhbmdlKCklMjAqJTIwd2F2ZSh3ZWIucm90YXRpb25TcGVlZCklMEElMjAlMjBjb25zdCUyMHBvbGFyaXR5JTIwJTNEJTIwKCklMjAlM0QlM0UlMjBjbGFtcCh3ZWIuaW52ZXJzaW9uKCklMjAlMkIlMEElMjAlMjAlMjAlMjAuMTglMjAqJTIwd2ViLmludmVyc2lvblJhbmdlKCklMjAqJTIwd2F2ZSh3ZWIuaW52ZXJzaW9uU3BlZWQpJTJDJTIwMCUyQyUyMDEpJTBBJTIwJTIwY29uc3QlMjBsaWdodCUyMCUzRCUyMHBob3NwaG9yLnVuaWZpZWQod2ViJTJDJTIwJTdCJTIwcG9sYXJpdHklMjAlN0QpJTBBJTBBJTIwJTIwJTJGJTJGJTIwVHdvJTIwY3Jvc3NlZCUyMGNhcnJpZXJzJTIwaW5zaWRlJTIwYSUyMHNvZnQlMjBhcGVydHVyZSUyMHdpdGglMjBhJTIwcmVmZXJlbmNlJTIwcmltLiUwQSUyMCUyMGNvbnN0JTIwY2FycmllciUyMCUzRCUyMG9zYyh3ZWIuZGVuc2l0eSUyQyUyMDAlMkMlMjAwKSUwQSUyMCUyMCUyMCUyMC5zY3JvbGxYKCgpJTIwJTNEJTNFJTIwZHJpZnQoKSUyMCUyQiUyMC4yNSUyMColMjB0ZW5zaW9uKCkpJTBBJTIwJTIwY29uc3QlMjBjcm9zcyUyMCUzRCUyMG9zYygoKSUyMCUzRCUzRSUyMHdlYi5kZW5zaXR5KCklMjAqJTIwd2ViLndlYXZlKCklMkMlMjAwJTJDJTIwMCklMEElMjAlMjAlMjAlMjAucm90YXRlKCgpJTIwJTNEJTNFJTIwLjIlMjAlMkIlMjBhbmdsZSgpJTIwKiUyMDEuMyklMEElMjAlMjBjb25zdCUyMGFzcGVjdCUyMCUzRCUyMCgpJTIwJTNEJTNFJTIwaHlkcmEuY2FudmFzLmhlaWdodCUyMCUyRiUyMGh5ZHJhLmNhbnZhcy53aWR0aCUwQSUyMCUyMGNvbnN0JTIwcmltJTIwJTNEJTIwc2hhcGUoOTYlMkMlMjAuMzklMkMlMjAuMDA0KS5zdWIoc2hhcGUoOTYlMkMlMjAuMzglMkMlMjAuMDA0KSklMEElMjAlMjBjb25zdCUyMGZpZWxkJTIwJTNEJTIwY2Fycmllci5tdWx0KGNyb3NzKSUwQSUyMCUyMCUyMCUyMC5yb3RhdGUodHVybiklMEElMjAlMjAlMjAlMjAubXVsdChzaGFwZSg5NiUyQyUyMC4zNiUyQyUyMCgpJTIwJTNEJTNFJTIwLjAwNCUyMCUyQiUyMC4yMiUyMColMjByZWxheGF0aW9uKCkpKSUwQSUyMCUyMCUyMCUyMC5hZGQocmltKSUwQSUyMCUyMCUyMCUyMC5zY2FsZSgoKSUyMCUzRCUzRSUyMC45MiUyMCUyQiUyMC42JTIwKiUyMHpvb20oKSUyQyUyMGFzcGVjdCUyQyUyMDEpJTBBJTBBJTIwJTIwJTJGJTJGJTIwbzElMjByZXRhaW5zJTIwb25seSUyMHN0cnVjdHVyZS4lMjBNZW1vcnklMjBjb250cm9scyUyMHRoZSUyMHByZXZpb3VzJTIwZnJhbWUncyUyMHdlaWdodC4lMEElMjAlMjBmaWVsZC5ibGVuZChzcmMobzEpJTJDJTIwKCklMjAlM0QlM0UlMjBzdGFzaXMoKSUyMCUzRiUyMDElMjAlM0ElMjAuOTglMjAqJTIwbWVtb3J5KCkpLm91dChvMSklMEElMEElMjAlMjAlMkYlMkYlMjBEaWZmdXNpb24lMjBhbmQlMjBjb2xvciUyMGFyZSUyMG91dHNpZGUlMjB0aGUlMjBoaXN0b3J5LiUwQSUyMCUyMGNvbnN0JTIwaW1hZ2UlMjAlM0QlMjBnYXVzc2lhbkJsdXIobzElMkMlMjAoKSUyMCUzRCUzRSUyMDUlMjAqJTIwd2ViLmRpZmZ1c2lvbigpKSUwQSUyMCUyMGxpZ2h0LmFwcGx5KGltYWdlJTJDJTIwJTIyb3BhcXVlJTIyKS5vdXQobzApJTBBJTdEJTBB"
+        }
+      ],
+      "id": "1e6e8921-89a0-4402-87ac-612a0083d873",
+      "metadata": {
+        "name": "Laboratory",
+        "biotech": {
+          "library": "biotech-profile-v1",
+          "profiles": {
+            "claroscuro": {
+              "parameters": {
+                "palette": {
+                  "range": [
+                    0,
+                    127
+                  ],
+                  "initial": "Solaris"
+                },
+                "tint": {
+                  "initial": 0
+                },
+                "chroma": {
+                  "range": [
+                    0,
+                    1.5
+                  ],
+                  "initial": 1
+                },
+                "chromaticFocus": {
+                  "initial": 0.5
+                },
+                "diffusion": {
+                  "initial": 0
+                },
+                "inversion": {
+                  "template": "centered",
+                  "deadband": 4,
+                  "default": 0.45
+                },
+                "luminosity": {
+                  "initial": 1
+                },
+                "contrast": {
+                  "initial": 0.25
+                },
+                "react": {
+                  "initial": 0
+                },
+                "luminosityMod": {
+                  "initial": 0
+                },
+                "contrastMod": {
+                  "initial": 0
+                },
+                "tonalBalance": {
+                  "template": "bipolar",
+                  "deadband": 4,
+                  "initial": 0
+                }
+              }
+            }
+          },
+          "instruments": {
+            "pulseWeb": {
+              "profile": "claroscuro",
+              "parameters": {
+                "tension": {
+                  "initial": 0.5
+                },
+                "angle": {
+                  "initial": 0.09549296585513722
+                },
+                "zoom": {
+                  "initial": 0
+                },
+                "relaxation": {
+                  "initial": 0
+                },
+                "memory": {
+                  "initial": 0
+                },
+                "inversionRange": {
+                  "initial": 0.78
+                },
+                "density": {
+                  "range": [
+                    12,
+                    100
+                  ],
+                  "initial": 40
+                },
+                "weave": {
+                  "range": [
+                    0.125,
+                    2
+                  ],
+                  "initial": 0.5
+                },
+                "orientation": {
+                  "range": [
+                    0,
+                    3.141592653589793
+                  ],
+                  "initial": 1.5707963267948966
+                },
+                "rotationRange": {
+                  "range": [
+                    0,
+                    1.5707963267948966
+                  ],
+                  "initial": 1
+                },
+                "rotationSpeed": {
+                  "initial": 0.5
+                },
+                "driftRange": {
+                  "initial": 1
+                },
+                "driftSpeed": {
+                  "initial": 0.5
+                },
+                "inversionSpeed": {
+                  "initial": 0.375
+                },
+                "stasis": {
+                  "template": "gesture"
+                },
+                "tensionMod": {
+                  "initial": 0
+                },
+                "angleMod": {
+                  "initial": 0
+                },
+                "zoomMod": {
+                  "initial": 0
+                },
+                "relaxationMod": {
+                  "initial": 0
+                },
+                "memoryMod": {
+                  "initial": 0
+                },
+                "inversionRangeMod": {
+                  "initial": 0
+                }
+              },
+              "modules": [
+                "chromatics",
+                "phosphor",
+                "illumination",
+                "reactivity",
+                "web",
+                "field",
+                "action"
+              ],
+              "modulation": {
+                "tension": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "angle": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "zoom": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "relaxation": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "memory": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "inversionRange": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "luminosity": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                },
+                "contrast": {
+                  "source": "Audio",
+                  "wave": "Energy",
+                  "band": 0,
+                  "amount": 0.4
+                }
+              }
+            }
+          },
+          "modules": {
+            "chromatics": [
+              {
+                "id": "palette",
+                "name": "Palette",
+                "slot": "palette"
+              },
+              {
+                "id": "tint",
+                "name": "Tint",
+                "slot": "tint"
+              },
+              {
+                "id": "chroma",
+                "name": "Chroma",
+                "slot": "chroma"
+              },
+              {
+                "id": "chromaticFocus",
+                "name": "Chromatic Focus",
+                "slot": "chromaticFocus"
+              }
+            ],
+            "phosphor": [
+              {
+                "id": "diffusion",
+                "name": "Diffusion",
+                "slot": "diffusion"
+              },
+              {
+                "id": "inversion",
+                "name": "Inversion",
+                "slot": "inversion"
+              },
+              {
+                "id": "tonalBalance",
+                "name": "Tonal Balance",
+                "slot": "companion"
+              }
+            ],
+            "illumination": [
+              {
+                "id": "luminosity",
+                "name": "Luminosity",
+                "modulated": true,
+                "slot": "luminosity",
+                "modSlot": "luminosityMod"
+              },
+              {
+                "id": "contrast",
+                "name": "Contrast",
+                "modulated": true,
+                "slot": "contrast",
+                "modSlot": "contrastMod"
+              }
+            ],
+            "reactivity": [
+              {
+                "id": "react",
+                "name": "REACT",
+                "slot": "react"
+              }
+            ],
+            "web": [
+              {
+                "id": "tension",
+                "name": "Tension",
+                "modulated": true,
+                "slot": "tension",
+                "modSlot": "tensionMod"
+              },
+              {
+                "id": "angle",
+                "name": "Interference Angle",
+                "modulated": true,
+                "slot": "angle",
+                "modSlot": "angleMod"
+              },
+              {
+                "id": "zoom",
+                "name": "Zoom",
+                "modulated": true,
+                "slot": "zoom",
+                "modSlot": "zoomMod"
+              },
+              {
+                "id": "relaxation",
+                "name": "Relaxation",
+                "modulated": true,
+                "slot": "relaxation",
+                "modSlot": "relaxationMod"
+              },
+              {
+                "id": "memory",
+                "name": "Memory",
+                "modulated": true,
+                "slot": "memory",
+                "modSlot": "memoryMod"
+              },
+              {
+                "id": "inversionRange",
+                "name": "Inversion Range",
+                "modulated": true,
+                "slot": "inversionRange",
+                "modSlot": "inversionRangeMod"
+              }
+            ],
+            "field": [
+              {
+                "id": "density",
+                "name": "Carrier Density",
+                "slot": "density"
+              },
+              {
+                "id": "weave",
+                "name": "Weave",
+                "slot": "weave"
+              },
+              {
+                "id": "orientation",
+                "name": "Field Orientation",
+                "slot": "orientation"
+              },
+              {
+                "id": "rotationRange",
+                "name": "Field Rotation Range",
+                "slot": "rotationRange"
+              },
+              {
+                "id": "rotationSpeed",
+                "name": "Field Rotation Speed",
+                "slot": "rotationSpeed"
+              },
+              {
+                "id": "driftRange",
+                "name": "Tension Drift Range",
+                "slot": "driftRange"
+              },
+              {
+                "id": "driftSpeed",
+                "name": "Tension Drift Speed",
+                "slot": "driftSpeed"
+              },
+              {
+                "id": "inversionSpeed",
+                "name": "Inversion Speed",
+                "slot": "inversionSpeed"
+              }
+            ],
+            "action": [
+              {
+                "id": "stasis",
+                "name": "Stasis",
+                "slot": "primary",
+                "mode": "gate"
+              }
+            ]
+          },
+          "controls": {
+            "palette": {
+              "type": "cc",
+              "channel": 3,
+              "number": 110
+            },
+            "tint": {
+              "type": "cc",
+              "channel": 3,
+              "number": 111
+            },
+            "chroma": {
+              "type": "cc",
+              "channel": 3,
+              "number": 112
+            },
+            "chromaticFocus": {
+              "type": "cc",
+              "channel": 3,
+              "number": 113
+            },
+            "diffusion": {
+              "type": "cc",
+              "channel": 3,
+              "number": 109
+            },
+            "inversion": {
+              "type": "cc",
+              "channel": 3,
+              "number": 115
+            },
+            "companion": {
+              "type": "cc",
+              "channel": 3,
+              "number": 114
+            },
+            "luminosity": {
+              "type": "cc",
+              "channel": 3,
+              "number": 26
+            },
+            "luminosityMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 87
+            },
+            "contrast": {
+              "type": "cc",
+              "channel": 3,
+              "number": 27
+            },
+            "contrastMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 88
+            },
+            "react": {
+              "type": "cc",
+              "channel": 3,
+              "number": 116
+            },
+            "tension": {
+              "type": "cc",
+              "channel": 3,
+              "number": 20
+            },
+            "tensionMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 28
+            },
+            "angle": {
+              "type": "cc",
+              "channel": 3,
+              "number": 21
+            },
+            "angleMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 29
+            },
+            "zoom": {
+              "type": "cc",
+              "channel": 3,
+              "number": 22
+            },
+            "zoomMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 30
+            },
+            "relaxation": {
+              "type": "cc",
+              "channel": 3,
+              "number": 23
+            },
+            "relaxationMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 31
+            },
+            "memory": {
+              "type": "cc",
+              "channel": 3,
+              "number": 24
+            },
+            "memoryMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 85
+            },
+            "inversionRange": {
+              "type": "cc",
+              "channel": 3,
+              "number": 25
+            },
+            "inversionRangeMod": {
+              "type": "cc",
+              "channel": 3,
+              "number": 86
+            },
+            "density": {
+              "type": "cc",
+              "channel": 3,
+              "number": 89
+            },
+            "weave": {
+              "type": "cc",
+              "channel": 3,
+              "number": 90
+            },
+            "orientation": {
+              "type": "cc",
+              "channel": 3,
+              "number": 102
+            },
+            "rotationRange": {
+              "type": "cc",
+              "channel": 3,
+              "number": 103
+            },
+            "rotationSpeed": {
+              "type": "cc",
+              "channel": 3,
+              "number": 106
+            },
+            "driftRange": {
+              "type": "cc",
+              "channel": 3,
+              "number": 104
+            },
+            "driftSpeed": {
+              "type": "cc",
+              "channel": 3,
+              "number": 105
+            },
+            "inversionSpeed": {
+              "type": "cc",
+              "channel": 3,
+              "number": 107
+            },
+            "primary": {
+              "type": "cc",
+              "channel": 3,
+              "number": 62
+            }
+          }
+        }
+      }
+    }
+  ],
+  "exportDate": "2027-01-01T12:16:29.660Z",
+  "metadata": {}
+}

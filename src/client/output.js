@@ -368,7 +368,10 @@ async function init() {
               type: "result",
               id: message.id,
               success: false,
-              message: "Rebuild required or in progress",
+              message:
+                phase === "failed"
+                  ? "Rebuild required. Open Setup and choose Rebuild & Run."
+                  : "Renderer rebuilding. Wait for completion.",
             });
           return;
         }

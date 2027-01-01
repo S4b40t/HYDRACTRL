@@ -70,7 +70,7 @@ test("header only, legacy art, filenames and discrepancy", () => {
   });
   expect(label("/*\n | BIOTECH v1.20.1 |\n*/\n// v1.9.2")).toBe("Biotech v1.20.1");
   expect(label("// CHANGELOG\n// BIOTECH v2.0.0")).toBe("Unversioned Setup");
-  expect(filename(code)).toBe("HYDRACTRL_Setup_v1.20.2_Biotech.js");
+  expect(filename(code)).toBe("Biotech_v1.20.2.js");
   expect(filename("x")).toBe("HYDRACTRL_Setup.js");
   expect(comparison(code, code + " ")).toContain("different contents");
 });

@@ -33,7 +33,14 @@ import { isPaletteTransition, runWithRecovery } from "./core/primaryRunner.js";
 import { validateDraft } from "./core/rebuild.js";
 import { createRenderLoop } from "./core/renderLoop.js";
 import { createSettingsWindow } from "./core/settingsWindow.js";
-import { executed, failed } from "./core/setupExecution.js";
+import {
+  acceptCandidate,
+  prepareCandidate,
+  blockedRun,
+  diagnostic,
+  executed,
+  failed,
+} from "./core/setupExecution.js";
 import { setupPanel } from "./core/setupPanel.js";
 import { openSetup } from "./core/setupStore.js";
 import { applySketchParameters, executeSketch } from "./core/sketchRunner.js";
@@ -260,7 +267,7 @@ function initEditor() {
       },
     },
     dispatch: ({ changes }) => {
-      if (changes && changes.insert) {
+      if (typeof changes?.insert === "string") {
         // For loadCode functionality: shows the Sketch tab with the new code
         tabs.setMainCode(changes.insert);
       }
@@ -368,6 +375,12 @@ function showErrorNotification(errorMessage) {
   // Add elements to notification
   errorNotification.appendChild(errorTitle);
   errorNotification.appendChild(errorMessageEl);
+  if (errorMessage.includes("Load Without Running")) {
+    const open = document.createElement("button");
+    open.textContent = "Open Setup";
+    open.onclick = () => document.querySelector('[data-tab="setup"].editor-tab')?.click();
+    errorNotification.append(open);
+  }
 
   // Add to body
   document.body.appendChild(errorNotification);
@@ -395,23 +408,38 @@ function showErrorNotification(errorMessage) {
   }, 10000);
 }
 
+function commitPrepared(lane, slot) {
+  if (!acceptCandidate(lane, slot)) return;
+  if (lane.id === focusedOutput()) window.slotsPanel.restoreNavigation(lane.navigation);
+  else
+    events.emit("slots:changed", {
+      ...window.slotsPanel.getState(slot.bank, slot.slot),
+      outputId: lane.id,
+    });
+}
 async function rebuildOutput(outputId, editor) {
   const lane = performanceContexts.get(outputId);
   if (lane.rebuilding || lane.pendingRuns) return notifyError("Output busy");
   const { main } = editor.getAllCode();
   const setup = editor.getCurrentTab() === "setup" ? editor.getCode() : editor.getAllCode().setup;
   const slot = window.slotsPanel?.getEditorSlot();
+  const metadata = snapshot(collection().data, slot, outputId);
+  if (
+    lane.candidate &&
+    (lane.candidate.sceneId !== metadata.sceneId || lane.candidate.bankId !== metadata.bankId)
+  )
+    return notifyError("Collection changed. Load the Sketch again.");
   const draft = structuredClone({
     outputId,
     slot,
-    presetId: lane.presetId,
+    presetId: lane.candidate ? "initial" : lane.presetId,
     sketch: {
       setup,
       main,
-      metadata: snapshot(collection().data, slot, outputId),
+      metadata,
       parameterRun: nextParameterRun(),
     },
-    live: capture(lane.definitions, lane.parameters.snapshot()),
+    live: lane.candidate ? { values: {} } : capture(lane.definitions, lane.parameters.snapshot()),
     audio: { choice: audioInputs.getChoice(), gainDb: audioInputs.getGain() },
   });
   lane.rebuilding = true;
@@ -423,11 +451,13 @@ async function rebuildOutput(outputId, editor) {
     if (result.cancelled) return;
     if (!result.success) {
       failed(lane, setup, result.rendererUnavailable);
-      notifyError("Output " + outputId.toUpperCase() + " · " + result.message);
+      showErrorNotification(diagnostic(lane, "Rebuild", result.message));
       return;
     }
     lane.running = { ...draft.sketch, privateGeneration: result.generation };
     lane.slot = draft.slot;
+    lane.presetId = draft.presetId;
+    commitPrepared(lane, draft.slot);
     if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
     lane.definitions = result.parameters ?? [];
     const { values, customHues, warnings } = result.restored;
@@ -445,7 +475,7 @@ async function rebuildOutput(outputId, editor) {
     else notify("Output " + outputId.toUpperCase() + " rebuilt · frame rendered");
   } catch (error) {
     failed(lane, setup);
-    notifyError("Output " + outputId.toUpperCase() + " · " + error.message);
+    showErrorNotification(diagnostic(lane, "Rebuild", error.message));
   } finally {
     lane.rebuilding = false;
     events.emit("setup:execution", { outputId, rebuilding: false, failed: lane.lostRenderer });
@@ -484,7 +514,7 @@ async function runCode(
     const isMain = hydra === window.mainHydra;
     const outputId = isMain ? focusedOutput() : "a";
     const lane = performanceContexts.get(outputId);
-    if (isMain && lane.rebuilding) throw Error("Output is rebuilding");
+    if (isMain && blockedRun(lane)) throw Error(blockedRun(lane));
     const runningSketch = lane.running;
     const sameSketch = runningSketch?.setup === setupCode && runningSketch?.main === mainCode;
     const sketch =
@@ -516,11 +546,14 @@ async function runCode(
       lane.colorRun = true;
       events.emit("sketch:starting", { outputId });
       try {
+        if (blockedRun(lane)) throw Error(blockedRun(lane));
         await runLane();
       } catch (error) {
+        if (blockedRun(lane)) throw error;
         failed(lane, sketch.setup);
+        const detail = diagnostic(lane, "Execution", error.message);
         events.emit("setup:execution", { outputId });
-        throw error;
+        throw Error(detail);
       } finally {
         lane.pendingRuns--;
         lane.colorRun = false;
@@ -552,6 +585,7 @@ async function runCode(
       if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
       lane.definitions = result.parameters ?? [];
       lane.slot = slot;
+      if (slot) commitPrepared(lane, slot);
       lane.presetId = preset?.id ?? "initial";
       const resolved =
         preset && resolvePreset(lane.definitions, preset, sketch.metadata.carry, initialPalette);
@@ -1026,6 +1060,18 @@ async function init() {
       onPendingChange: () => colorControls?.refresh(),
       // For the code overlay's scenes and slots indicator
       getOutputId: focusedOutput,
+      recallBlocked: () => {
+        const reason = blockedRun(performanceContexts.get());
+        if (reason) showErrorNotification(reason);
+        return !!reason;
+      },
+      busy: () => performanceContexts.get().rebuilding || performanceContexts.get().pendingRuns,
+      isPrepared: () => !!performanceContexts.get().candidate,
+      onPrepared: (outputId, slot) => {
+        const lane = performanceContexts.get(outputId);
+        prepareCandidate(lane, slot, snapshot(collection().data, slot, outputId));
+        events.emit("setup:execution", { outputId });
+      },
       getOutputCanvas: (id) => outputPanel?.getCanvas(id),
       onInactiveRecall(id, target) {
         const lane = performanceContexts.get(id);

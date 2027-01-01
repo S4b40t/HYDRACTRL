@@ -16,6 +16,16 @@ exports.default = async function beforePack(context) {
     );
   }
   const desktopDir = path.join(__dirname, "..");
+  if (process.env.BIOTECH_GENERATED_PROFILE) {
+    execFileSync(
+      process.execPath,
+      [
+        path.join(desktopDir, "../scripts/check-portable-profile.mjs"),
+        process.env.BIOTECH_GENERATED_PROFILE,
+      ],
+      { stdio: "inherit" },
+    );
+  }
   const out = path.join(desktopDir, ".server-staging", "current");
   console.log(`  • compiling the HYDRACTRL server for ${platform}-${arch}`);
   execFileSync(

@@ -20,7 +20,10 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount,
   if (rebuild) {
     action.textContent = "Rebuild & Run";
     action.onclick = () => rebuild(focus());
-    panel.append(action);
+    const prepare = document.createElement("button");
+    prepare.textContent = "Load Without Running";
+    prepare.onclick = () => window.slotsPanel?.prepareScene();
+    panel.append(prepare, action);
   }
   const badge = document.querySelector('[data-tab="setup"].editor-tab');
   const target = () =>
@@ -33,13 +36,23 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount,
       span.hidden = id === "b" && !dual();
       if (span.hidden) continue;
       const status = setupStatus(contexts.get(id), store.read(id));
-      span.textContent = id.toUpperCase() + " · " + status;
+      const lane = contexts.get(id);
+      span.textContent =
+        id.toUpperCase() +
+        " · " +
+        (status === "Current"
+          ? "Running"
+          : status === "Modified since execution"
+            ? "Setup changed"
+            : status) +
+        (lane.candidate ? " · Sketch prepared" : "");
       span.title =
         "Output " +
         id.toUpperCase() +
         " Setup execution. " +
         status +
         ". Separate from saving. Unused GLSL is unverified.";
+      if (lane.lastDiagnostic) span.title += " Last failure: " + lane.lastDiagnostic;
     }
     action.disabled = !!contexts.get(focus()).rebuilding;
     action.title = "Replace Output " + focus().toUpperCase() + " and clear feedback history";
@@ -48,12 +61,17 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount,
     const pending = (dual() ? ["a", "b"] : ["a"]).filter((id) => {
       const lane = contexts.get(id);
       return (
+        lane.needsRebuild ||
         lane.lostRenderer ||
         (lane.executedSetup !== undefined && lane.executedSetup !== store.read(id))
       );
     });
     badge.textContent = pending.length
-      ? "Setup · rerun " + pending.join("+").toUpperCase()
+      ? "Setup · " +
+        (pending.some((id) => contexts.get(id).needsRebuild || contexts.get(id).lostRenderer)
+          ? "check "
+          : "rerun ") +
+        pending.join("+").toUpperCase()
       : "Setup";
   }
   function sync() {
@@ -140,11 +158,16 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount,
           "Current: " + label(old),
           "Incoming: " + label(source),
           comparison(old, source),
-          "Use only trusted JavaScript. Run each Scene to apply.",
+          "Use only trusted JavaScript. Import changes the editor only. Existing renderers keep their Setup. The Sketch may need replacement. Load Without Running lets you prepare one before Rebuild & Run executes the current editor contents.",
         ].join("\n");
         if (!confirm(message)) return;
         store.write(focus(), source);
         replace();
+        if (source !== old)
+          notify(
+            "Setup changed in editor only. Check the Sketch or choose Load Without Running before Rebuild & Run.",
+            { duration: 10000 },
+          );
       } catch (error) {
         notifyError("Setup import: " + error.message);
       }
@@ -153,9 +176,10 @@ export function setupPanel({ store, dual, contexts, editor, tabs, events, mount,
   };
   save.onclick = async () => {
     try {
-      await exportSetup(store.read(focus()));
+      const result = await exportSetup(store.read(focus()));
+      if (result !== "cancelled") notify(result === "saved" ? "Setup saved" : "Download requested");
     } catch (error) {
-      if (error.name !== "AbortError") notifyError(error.message);
+      notifyError(error.message, { duration: 12000 });
     }
   };
   refresh();

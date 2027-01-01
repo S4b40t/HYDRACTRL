@@ -1,3 +1,4 @@
+import { exportText } from "./client/core/setupFiles.js";
 import { createSafeStorage } from "./client/core/Storage.js";
 import { showChoiceDialog } from "./client/core/choiceDialog.js";
 /**
@@ -6,6 +7,7 @@ import { showChoiceDialog } from "./client/core/choiceDialog.js";
  */
 import {
   collection,
+  decode,
   normalizeCollection,
   scene,
   strictJSON,
@@ -518,6 +520,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
 
   async function recallPending(target, palette, preset) {
     const { bank, slot } = target;
+    if (options.recallBlocked?.()) return false;
     try {
       const code = localStorage.getItem(getStorageKey(bank, slot));
       if (!code) {
@@ -620,6 +623,8 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   function switchBank(bankIndex, slot = 0) {
     currentSelection().clear();
     if (bankIndex === currentBank) return;
+    if (localStorage.getItem(getStorageKey(bankIndex, slot)))
+      return recallPending({ bank: bankIndex, slot });
     showBank(bankIndex);
     const loading = setActiveSlot(slot);
     updateBankDots();
@@ -663,6 +668,9 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
       recalls.cancel();
       currentSelection().clear();
     }
+    if (loadContent && localStorage.getItem(getStorageKey(currentBank, index))) {
+      return recallPending({ bank: currentBank, slot: index });
+    }
     markActiveSlot(index);
 
     // Load code from storage if requested
@@ -684,6 +692,10 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     try {
       // The sketch only, whichever tab is open: the setup code is the
       // performer's own setting and belongs to no slot
+      if (options.isPrepared?.())
+        return notifyError(
+          "Run the prepared Sketch successfully before saving to the active slot.",
+        );
       const codeToSave = editor.state.doc.toString();
 
       // Store the target bank and slot for screenshot capture
@@ -739,7 +751,61 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     }
   }
 
-  // Function to load code from slot
+  function prepareScene() {
+    const output = options.getOutputId();
+    const data = localStorage.data;
+    const dialog = document.createElement("dialog");
+    dialog.className = "setup-tools";
+    const select = document.createElement("select");
+    select.style.maxWidth = "100%";
+    for (const bank of data.banks)
+      for (const item of bank.slots) {
+        if (!item.code) continue;
+        const label = item.metadata?.name || decode(item.code).split("\n")[0].slice(0, 48);
+        select.add(
+          new Option(
+            "Bank " +
+              (bank.bankIndex + 1) +
+              " · " +
+              item.slotIndex.toString(16).toUpperCase() +
+              " · " +
+              label,
+            bank.bankIndex + "," + item.slotIndex,
+          ),
+        );
+      }
+    if (!select.length) return notifyError("No stored sketches");
+    const load = document.createElement("button"),
+      cancel = document.createElement("button");
+    load.textContent = "Load Without Running";
+    cancel.textContent = "Cancel";
+    dialog.append(
+      "Replace the editor Sketch on Output " +
+        output.toUpperCase() +
+        "? Unsaved Sketch edits will be replaced. The current performance will stay selected.",
+      select,
+      load,
+      cancel,
+    );
+    document.body.append(dialog);
+    dialog.onclose = () => dialog.remove();
+    cancel.onclick = () => dialog.close();
+    load.onclick = async () => {
+      dialog.close();
+      if (output !== options.getOutputId() || data !== localStorage.data || options.busy())
+        return notifyError("Output busy or selection changed. Try again.");
+      const [bank, slot] = select.value.split(",").map(Number);
+      recalls.cancel();
+      currentSelection().clear();
+      if (await loadSlot(slot, false, bank)) {
+        options.onPrepared(output, { bank, slot });
+        options.onMetadataChange?.();
+        notify("Sketch prepared. Edit it, then open Setup → Rebuild & Run.", { duration: 9000 });
+      } else notifyError("Scene no longer available");
+    };
+    dialog.showModal();
+  }
+
   async function loadSlot(
     index,
     runCodeAfterLoad = true,
@@ -1100,38 +1166,22 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
   window.flashActiveBankDot = flashActiveBankDot;
 
   // Function to export all filled slots in all banks
-  function exportAllSlots() {
-    const scenesData = { ...localStorage.data, exportDate: new Date().toISOString() };
-    // Convert to JSON and prepare for download
-    const jsonData = JSON.stringify(scenesData, null, 2);
-    const blob = new Blob([jsonData], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-
-    // Create download link
-    const downloadLink = document.createElement("a");
-    downloadLink.href = url;
-    downloadLink.download = `hydractrl-scenes-${new Date().toISOString().split("T")[0]}.json`;
-    document.body.appendChild(downloadLink);
-    downloadLink.click();
-    document.body.removeChild(downloadLink);
-
-    // Clean up
-    URL.revokeObjectURL(url);
-
-    // Show notification
-    const notification = document.createElement("div");
-    notification.className = "saved-notification";
-    notification.textContent = "Scenes exported successfully!";
-    document.body.appendChild(notification);
-
-    setTimeout(() => {
-      notification.classList.add("fade-out");
-      setTimeout(() => {
-        if (notification.parentNode) {
-          document.body.removeChild(notification);
-        }
-      }, 500);
-    }, 1500);
+  async function exportAllSlots() {
+    try {
+      const text = JSON.stringify(
+        { ...localStorage.data, exportDate: new Date().toISOString() },
+        null,
+        2,
+      );
+      const result = await exportText(
+        "hydractrl-scenes-" + new Date().toISOString().split("T")[0] + ".json",
+        text,
+      );
+      if (result !== "cancelled")
+        notify(result === "saved" ? "Collection saved" : "Download requested");
+    } catch (error) {
+      notifyError(error.message, { duration: 12000 });
+    }
   }
 
   async function selectScenes(data, bank, dest, start, mode) {
@@ -1315,6 +1365,7 @@ export function createSlotsPanel(editor, hydra, runCode, mobilePosition = false,
     getActiveSlotIndex: () => activeSlotIndex,
     getBank: () => currentBank,
     getState,
+    prepareScene,
     getEditorSlot: () => editorSlot,
     captureNavigation: () => ({ bank: currentBank, slot: activeSlotIndex, editorSlot }),
     restoreNavigation(position) {

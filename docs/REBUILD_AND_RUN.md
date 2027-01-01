@@ -30,3 +30,18 @@ Shared text can change both indicators. Running A updates only A. The indicator 
 - With live audio and the UC-33, check input reacquisition, pickup, mappings and sibling response throughout. Check selected scenes, presets, unsaved text, undo and dirty marks.
 - Edit shared Setup and update only A. Repeat after splitting to Independent. Try Cancel, a syntax error, a used invalid shader and a corrected rebuild.
 - Rehearse repeated replacements under the actual show load before relying on the operation. Avoid rebuilding a visible output during performance.
+
+## Switching libraries and recovering a failed output
+
+After importing a changed Setup, each running output retains its old Setup until execution.
+Open Setup → Load Without Running and choose a Bank and scene by grid address and name.
+This replaces the focused Sketch draft after confirmation. It leaves the active scene and
+saved Collection alone. Edit the Sketch, then return to Setup → Rebuild & Run. Confirm
+Spout interruption when prompted. The new scene starts with its authored defaults.
+A failed replacement leaves the prepared Sketch editable. Hover the output indicator
+for the most recent failure in this session. If the output is unavailable, start it first.
+
+Running corresponds to Current and Setup changed to Modified since execution in the table above.
+Rebuild required indicates a registration conflict. Rebuild failed with Run unavailable
+means the previous renderer was taken out of service. Ordinary scene recall cannot
+repair it. Load Without Running remains available.

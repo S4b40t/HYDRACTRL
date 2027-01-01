@@ -30,3 +30,12 @@ Optional metadata belongs at the start of the file.
 The operator origin stores drafts in hydractrl-setup-v1. A divergent merge first verifies a JSON record under hydractrl-setup-backup-<UUID>. In a disposable copy, use the operator window's developer tools under Application → Local Storage to recover the a or b string from that JSON. Legacy keys are retained. Keep the original profile as the full rollback.
 
 Before going live, check both Spout names, alpha over a contrasting layer, physical MIDI pickup and palette confirmation, audio response, Link phase and sustained frame rate on the show rig.
+
+## Portable maintenance
+
+Setup and Collection export use a native save dialog. The controller stages a sibling
+file, flushes and closes it, then renames it over the destination. Retry Export with
+a writable location if a sync provider rejects replacement. Saved confirms local
+commit only. A browser download request cannot confirm completion.
+Biotech banners accept SemVer including prerelease and build identifiers.
+The suggested filename is Biotech_v2.0.0-alpha.39.js for alpha.39.

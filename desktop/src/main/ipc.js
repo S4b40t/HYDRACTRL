@@ -13,6 +13,7 @@ export const IPC = Object.freeze({
   startOutput: "desktop:start-output",
   stopOutput: "desktop:stop-output",
   toggleOutput: "desktop:toggle-output",
+  saveExport: "desktop:save-export",
   rebuildOutput: "desktop:rebuild-output",
   restartOutput: "desktop:restart-output",
   updateSettings: "desktop:update-settings",

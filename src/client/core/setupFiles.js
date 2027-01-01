@@ -10,8 +10,8 @@ export function metadata(source) {
       if (!info[key]) info[key] = value.trim();
     }
   } else {
-    const banner = header.split(/changelog/i)[0].match(/^\s*\|\s*BIOTECH v(\d+\.\d+\.\d+)\s*\|/im);
-    if (banner) return { setup: "Biotech", version: banner[1] };
+    const banner = header.split(/changelog/i)[0].match(/^\s*\|\s*BIOTECH v([^\s|]+)\s*\|/im);
+    if (banner && semver(banner[1])) return { setup: "Biotech", version: banner[1] };
   }
   return info;
 }
@@ -22,6 +22,7 @@ export function label(source) {
 export function filename(source) {
   const { setup, version } = metadata(source);
   const safe = (s) => s.replace(/[^A-Za-z0-9._+-]/g, "_").slice(0, 80);
+  if (version && /^biotech$/i.test(setup)) return "Biotech_v" + safe(version) + ".js";
   return setup && version
     ? "HYDRACTRL_Setup_v" + safe(version) + "_" + safe(setup) + ".js"
     : "HYDRACTRL_Setup.js";
@@ -70,18 +71,47 @@ export async function readSetup(file) {
   if (error) throw Error(error);
   return code;
 }
-export async function exportSetup(code) {
-  const suggestedName = filename(code);
-  if (window.showSaveFilePicker) {
-    const handle = await window.showSaveFilePicker({ suggestedName });
-    const stream = await handle.createWritable();
-    await stream.write(code);
+export function exportSetup(code) {
+  return exportText(filename(code), code);
+}
+export async function exportText(suggestedName, text, host = window) {
+  let stage = "Save dialog";
+  let stream;
+  try {
+    if (host.hydractrlDesktop?.saveExport) {
+      stage = "Native export";
+      return await host.hydractrlDesktop.saveExport(suggestedName, text);
+    }
+    if (!host.showSaveFilePicker) {
+      const link = document.createElement("a");
+      link.download = suggestedName;
+      link.href = URL.createObjectURL(
+        new Blob([text], {
+          type: suggestedName.endsWith(".js") ? "text/javascript" : "application/json",
+        }),
+      );
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      return "requested";
+    }
+    const handle = await host.showSaveFilePicker({ suggestedName });
+    stage = "Open for writing";
+    stream = await handle.createWritable();
+    stage = "Write";
+    await stream.write(text);
+    stage = "Close";
     await stream.close();
-  } else {
-    const link = document.createElement("a");
-    link.download = suggestedName;
-    link.href = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return "saved";
+  } catch (error) {
+    if (stage === "Save dialog" && error.name === "AbortError") return "cancelled";
+    try {
+      await stream?.abort();
+    } catch {}
+    throw Error(
+      stage +
+        " failed: " +
+        error.message +
+        ". Check permissions or file locks and click Export again to retry in a writable folder.",
+    );
   }
 }

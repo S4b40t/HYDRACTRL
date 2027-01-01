@@ -8,6 +8,12 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.12] - 2027-01-01
+
+Prepare a stored Sketch without running it, then rebuild the selected output explicitly.
+Adds per-output recovery guidance, native Setup and Collection saves, prerelease
+banner recognition and a coordinated profile comparison during packaging.
+
 ## [1.2.2-portable.biotech.11] - 2027-01-01
 
 Combines Rebuild & Run with execution-scoped parameters.read(), Biotech metadata editing, named palette defaults and the alpha.39 profile. Existing Setups and Collections stay in place.

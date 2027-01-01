@@ -670,6 +670,13 @@ function main(portable) {
             outputFor(id)?.stop();
           },
           toggleOutput: () => outputManager?.toggle() ?? false,
+          async saveExport(name, text) {
+            const parent = windows.getMainWindow();
+            if (this.sender !== parent?.webContents || this.frame !== this.sender.mainFrame)
+              throw Error("Controller required");
+            const { saveExport } = await import("./saveExport.js");
+            return saveExport((options) => dialog.showSaveDialog(parent, options), name, text);
+          },
           async rebuildOutput(draft) {
             const parent = windows.getMainWindow();
             if (this.sender !== parent?.webContents || this.frame !== this.sender.mainFrame)

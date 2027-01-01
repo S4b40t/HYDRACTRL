@@ -75,6 +75,7 @@ if (process.env.GITHUB_SHA) assert.equal(sourceRevision, process.env.GITHUB_SHA)
 const build = {
   sourceRevision,
   version: manifest.version,
+  biotechProfile: JSON.parse(readFileSync(join(root, "vendor/biotech/source.json"), "utf8")),
   platform: "win32-x64",
   builtAt: new Date().toISOString(),
   electron: "45.0.0",

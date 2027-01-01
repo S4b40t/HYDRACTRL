@@ -94,7 +94,7 @@ test("setup status is independent of shared text, failure, focus and newer edits
   expect(setupStatus(b, "three")).toBe("Failed");
   expect(setupStatus(b, "one")).toBe("Current");
   failed(a, "three", true);
-  expect(setupStatus(a, "two")).toBe("Failed");
+  expect(setupStatus(a, "two")).toContain("Rebuild failed");
   executed(a, "three");
   expect(setupStatus(a, "three")).toBe("Current");
 });
