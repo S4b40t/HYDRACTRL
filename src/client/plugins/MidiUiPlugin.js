@@ -87,6 +87,7 @@ const NAVIGATION_FIELDS = [
   ["confirm", "Confirm scene"],
   ["previous", "Previous bank"],
   ["next", "Next bank"],
+  ["audioGainHold", "Audio Gain Hold"],
   ["toggleOutputFocus", "Toggle Output Focus"],
 ];
 
@@ -229,7 +230,7 @@ export function createMidiUiPlugin() {
             feedback.textContent = assign(next) || "";
             renderMappings();
           };
-          if (!continuous) {
+          if (!continuous && label !== "Audio Gain Hold") {
             actions.append(
               button(binding.mode ? "Use momentary" : "Use toggle", () =>
                 change({ ...binding, mode: binding.mode ? undefined : "toggle" }),

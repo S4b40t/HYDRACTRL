@@ -40,6 +40,7 @@
 
 import { normalizeInputGain } from "../audioGain.js";
 import { profileConfig } from "../audioProfile.js";
+import { type createCalibration, validCalibration } from "../calibration.js";
 import { normalizeCatalog, normalizeHues } from "../client/core/chromaticControl.js";
 import { CODE_DISPLAY_MODES, normalizeProjection } from "../client/core/editorSnapshot.js";
 import {
@@ -162,6 +163,7 @@ export interface AudioMessage {
   label: string;
   analyzer?: ReturnType<typeof profileConfig>;
   gainDb?: number;
+  calibration?: ReturnType<ReturnType<typeof createCalibration>["snapshot"]> & { revision: number };
 }
 
 export interface ErrorMessage {
@@ -514,6 +516,10 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
         return null;
       }
       const base: AudioMessage = { type: "audio", deviceId, label };
+      if (message.calibration !== undefined) {
+        if (!validCalibration(message.calibration)) return null;
+        base.calibration = message.calibration as AudioMessage["calibration"];
+      }
       if (analyzer !== undefined) base.analyzer = analyzer;
       const gainDb = message.gainDb;
       if (gainDb === undefined) return base;
@@ -651,7 +657,8 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
         client.primary = parsed.primary === true;
         if (parsed.role === "output") {
           log(`[output-hub] ${client.primary ? "primary " : ""}output ${id} connected`);
-          if (lastAudio && !parsed.cold) deliver(client, lastAudio);
+          if (lastAudio && (!parsed.cold || (parsed.cold !== "armed" && lastAudio.calibration)))
+            deliver(client, lastAudio);
           if (parsed.cold) deliver(client, { type: "cold-ready", cold: parsed.cold });
           client.cold = parsed.cold;
           if (client.cold) client.hasSketch = client.cold !== "armed";
@@ -733,7 +740,14 @@ export function createOutputHub({ log = () => {} }: OutputHubOptions = {}) {
         if (parsed.type === "overlay") lastOverlay = parsed;
         else if (parsed.type === "editor") lastEditor = parsed;
         else if (parsed.type === "slots") lastSlots = parsed;
-        else if (parsed.type === "audio") lastAudio = parsed;
+        else if (parsed.type === "audio") {
+          if (
+            lastAudio?.calibration &&
+            (parsed.calibration?.revision ?? 0) <= lastAudio.calibration.revision
+          )
+            return false;
+          lastAudio = parsed;
+        }
         broadcast("output", parsed);
         return true;
       case "executed":

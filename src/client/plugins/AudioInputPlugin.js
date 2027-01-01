@@ -142,7 +142,7 @@ export function createAudioInputPlugin() {
           const label = state.listening
             ? state.device?.label || defaultLabel || "listening"
             : "inactive";
-          monitor.textContent = `Audio · ${state.error && !state.listening ? "input error" : label}`;
+          monitor.textContent = `Audio · ${audioInputs.getCalibration?.()?.mode ?? "Manual"} · ${state.error && !state.listening ? "input error" : label}`;
           monitor.title = text;
         }
       }

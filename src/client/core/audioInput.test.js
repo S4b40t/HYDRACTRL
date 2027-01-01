@@ -488,3 +488,131 @@ describe("createAudioInputs", () => {
     audioInputs.dispose();
   });
 });
+
+test("one raw clock across listeners, independent of focus, profiles, A/B order and rebuild", async () => {
+  const storage = createStorage();
+  storage.setJSON(AUDIO_GAIN_KEY, 3);
+  let tick,
+    reads = 0;
+  const mediaDevices = createMediaDevices();
+  const controller = createAudioInputs({
+    mediaDevices,
+    storage,
+    schedule(fn, ms) {
+      expect(ms).toBe(50);
+      expect(tick).toBeUndefined();
+      tick = fn;
+    },
+  });
+  function attach(manager) {
+    const gain = {
+      gain: {
+        setTargetAtTime(value) {
+          this.value = value;
+        },
+      },
+      disconnect() {},
+    };
+    const h = manager.attach(() => createHydra(mediaDevices, gain));
+    return { h, gain };
+  }
+  const main = attach(controller);
+  attach(controller);
+  await settle();
+  const audio = main.h.synth.a;
+  const ctx = audio.context;
+  Object.assign(ctx, {
+    state: "running",
+    sampleRate: 48000,
+    createAnalyser: () => ({
+      getFloatFrequencyData(data) {
+        reads++;
+        data.fill(Number.NEGATIVE_INFINITY);
+        data[6] = -50;
+        data[50] = -44;
+      },
+    }),
+  });
+  controller.toggleHold();
+  expect(audio.gainSnapshot()).toMatchObject({ mode: "Manual", trimDb: 3, correctionDb: 0 });
+  controller.configure(true, controller.preferences().config);
+  function run(n) {
+    for (let i = 0; i < n; i++) {
+      ctx.currentTime = (ctx.currentTime ?? 0) + 0.05;
+      tick();
+    }
+  }
+  run(60);
+  expect(reads).toBe(60);
+  const correction = audio.gainSnapshot().correctionDb;
+  expect(correction).toBeCloseTo(1.5);
+  controller.toggleHold();
+  controller.setProfile({ profile: "Shared Spectrum" });
+  controller.setGain(-5);
+  run(50);
+  const held = audio.gainSnapshot();
+  expect(held).toMatchObject({ mode: "Hold", trimDb: -5, correctionDb: correction, fresh: true });
+  expect(held.adjusted[0] / held.adjusted[1]).toBeCloseTo(held.raw[0] / held.raw[1]);
+  expect(main.gain.gain.value).toBeCloseTo(held.adjusted[0] / held.raw[0]);
+  const message = () => ({
+    choice: controller.getChoice(),
+    gainDb: controller.getGain(),
+    calibration: controller.getCalibration(),
+  });
+  const draft = message();
+  for (const order of [
+    ["a", "b"],
+    ["b", "a"],
+  ]) {
+    const outputs = {};
+    for (const id of [...order, order[0]]) {
+      outputs[id]?.dispose();
+      const manager = createAudioInputs({
+        mediaDevices,
+        follower: true,
+        schedule() {
+          throw Error("second clock");
+        },
+      });
+      outputs[id] = manager;
+      const { h, gain } = attach(manager);
+      await settle();
+      await manager.follow(draft);
+      await manager.follow({
+        ...draft,
+        gainDb: 20,
+        calibration: { ...draft.calibration, revision: 1 },
+      });
+      expect(h.synth.a.gainSnapshot()).toMatchObject({
+        mode: "Hold",
+        effectiveDb: held.effectiveDb,
+      });
+      expect(gain.gain.value).toBeCloseTo(main.gain.gain.value);
+    }
+    for (const focus of [...order, ...order])
+      expect(outputs[focus].gainSnapshot().correctionDb).toBe(correction);
+    for (const output of Object.values(outputs)) output.dispose();
+  }
+  expect(reads).toBe(110);
+  ctx.state = "suspended";
+  run(10);
+  expect(audio.gainSnapshot()).toMatchObject({
+    mode: "Hold",
+    state: "missing",
+    correctionDb: correction,
+  });
+  ctx.state = "running";
+  run(25);
+  expect(audio.gainSnapshot().correctionDb).toBe(correction);
+  const restart = createAudioInputs({ storage, mediaDevices });
+  expect(restart.gainSnapshot()).toMatchObject({
+    trimDb: -5,
+    mode: "Auto",
+    correctionDb: 0,
+    raw: null,
+  });
+  restart.dispose();
+  await controller.choose(INTERFACE);
+  expect(audio.gainSnapshot()).toMatchObject({ mode: "Auto", correctionDb: 0, raw: null });
+  controller.dispose();
+});

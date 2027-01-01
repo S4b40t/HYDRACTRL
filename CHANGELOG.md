@@ -8,6 +8,8 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+- Add opt-in shared Auto audio gain, assignable Hold, post-compensation trim and [Laboratory diagnostics](docs/audio-calibration.md).
+
 ## [1.2.2-portable.biotech.13] - 2027-01-01
 
 - Add host audio profiles, Shared Spectrum RMS and level readings, named MOD bands and Collection compatibility monitoring.

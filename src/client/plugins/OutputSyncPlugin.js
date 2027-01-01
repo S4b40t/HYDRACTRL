@@ -174,6 +174,7 @@ export function createOutputSyncPlugin(options = {}) {
         if (!socket || audioInput === undefined) return false;
         const configuration = {
           type: "audio",
+          calibration: ctx.audioInputs?.getCalibration?.(),
           analyzer: ctx.audioInputs?.getProfile?.(),
           deviceId: audioInput?.deviceId || "",
           label: audioInput?.label || "",
@@ -271,6 +272,11 @@ export function createOutputSyncPlugin(options = {}) {
         if (matches(state)) socket?.send({ type: "flash" });
       });
 
+      const offCalibration = ctx.events.on("audio:calibration", () => {
+        audioInput = ctx.audioInputs.getChoice();
+        audioGain = ctx.audioInputs.getGain();
+        pushAudioInput();
+      });
       const offAudioInput = ctx.events.on("audio:input", (state) => {
         audioInput = state?.choice ?? null;
         audioGain = ctx.audioInputs?.getGain?.();
@@ -338,6 +344,7 @@ export function createOutputSyncPlugin(options = {}) {
           offEditor();
           offSlots();
           offFlash();
+          offCalibration();
           offAudioInput();
           offMirror();
           if (pollTimer !== null) clearInterval(pollTimer);

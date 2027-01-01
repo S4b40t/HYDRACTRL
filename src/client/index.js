@@ -107,6 +107,7 @@ function nextParameterRun() {
 // (the breakout window's too); the outputs follow through `audio:input`
 const audioInputs = createAudioInputs({
   storage,
+  onCalibration: () => events.emit("audio:calibration", {}),
   onChange: (state) => events.emit("audio:input", state),
 });
 
@@ -443,6 +444,7 @@ async function rebuildOutput(outputId, editor) {
     audio: {
       analyzer: audioInputs.getProfile(),
       choice: audioInputs.getChoice(),
+      calibration: audioInputs.getCalibration(),
       gainDb: audioInputs.getGain(),
     },
   });
@@ -1162,6 +1164,7 @@ async function init() {
         parameters,
         performance: {
           getOutputId: focusedOutput,
+          toggleAudioHold: () => audioInputs.toggleHold(),
           isDualEnabled: () => dualEnabled,
           focus: (id) => pluginContext.focusOutput?.(id),
           remember: (key, value) => performanceContexts.physical.set(key, value),

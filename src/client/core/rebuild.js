@@ -1,4 +1,5 @@
 import { profileConfig } from "../../audioProfile.js";
+import { validCalibration } from "../../calibration.js";
 import { validateExecution } from "./adapters.js";
 import { tickHydra } from "./dynamics.js";
 import { resolvePreset } from "./presets.js";
@@ -17,6 +18,7 @@ export function validateDraft({ outputId, sketch, live, audio }, target) {
     Array.isArray(live.values) ||
     !audio ||
     typeof audio !== "object" ||
+    (audio.calibration !== undefined && !validCalibration(audio.calibration)) ||
     (audio.gainDb !== undefined && !Number.isFinite(audio.gainDb)) ||
     (audio.choice != null && typeof audio.choice.deviceId !== "string") ||
     Object.values(live.values).some((v) => !Number.isFinite(v))

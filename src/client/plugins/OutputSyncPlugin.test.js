@@ -341,3 +341,44 @@ describe("createOutputSyncPlugin", () => {
     }
   });
 });
+
+test("both sync plugins forward global Hold across focus changes and sibling reconnection", async () => {
+  const { ctx } = createCtx();
+  let revision = 1;
+  ctx.audioInputs = {
+    getChoice: () => null,
+    getGain: () => -3,
+    getCalibration: () => ({ revision, mode: "Hold", correctionDb: 5 }),
+  };
+  const sockets = {};
+  async function start(outputId) {
+    const fake = createFakeSocket();
+    const instance = createOutputSyncPlugin({
+      url: "ws://test/" + outputId,
+      outputId,
+      detect: async () => true,
+      socketFactory: fake.factory,
+    }).setup(ctx);
+    await flush();
+    fake.open();
+    sockets[outputId] = fake.sent;
+    return instance;
+  }
+  const b = await start("b");
+  let a = await start("a");
+  try {
+    for (const outputId of ["b", "a", "b"]) {
+      ctx.events.emit("performance:focus", { outputId });
+      revision++;
+      ctx.events.emit("audio:calibration", {});
+      expect(sockets.a.at(-1)).toEqual(sockets.b.at(-1));
+      expect(sockets.a.at(-1).calibration).toEqual(ctx.audioInputs.getCalibration());
+    }
+    a.dispose();
+    a = await start("a");
+    expect(sockets.a).toContainEqual(sockets.b.at(-1));
+  } finally {
+    a.dispose();
+    b.dispose();
+  }
+});

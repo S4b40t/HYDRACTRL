@@ -65,7 +65,7 @@ const HYDRA_OPTIONS = {
 
 // a.fft listens to the input the interface chose. The last one is kept, so
 // the page starts on it before the interface says so again.
-const audioInputs = createAudioInputs({ storage: createSafeStorage() });
+const audioInputs = createAudioInputs({ follower: true, storage: createSafeStorage() });
 
 const statusElement = () => document.getElementById("output-status");
 
@@ -323,9 +323,7 @@ async function init() {
       if (phase !== "executing") throw Error("Disconnected");
       renderLoop.stop();
       const { audio, sketch } = draft;
-      if (audio.analyzer !== undefined) audioInputs.setProfile(audio.analyzer, false);
-      if (audio.gainDb !== undefined) audioInputs.setGain(audio.gainDb);
-      await audioInputs.choose(audio.choice);
+      await audioInputs.follow(audio);
       if (phase !== "executing") throw Error("Cancelled");
       const result = await executeCold(hydra, draft, () => phase !== "executing");
       if (phase !== "executing") throw Error("Cancelled");
@@ -397,9 +395,7 @@ async function init() {
         } else if (message.type === "flash") {
           codeOverlay.flash();
         } else if (message.type === "audio") {
-          if (message.analyzer !== undefined) audioInputs.setProfile(message.analyzer, false);
-          if (message.gainDb !== undefined) audioInputs.setGain(message.gainDb);
-          audioInputs.choose(message);
+          audioInputs.follow(message);
         }
       },
       onClose: () => {

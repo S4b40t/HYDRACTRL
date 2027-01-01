@@ -689,3 +689,33 @@ test("parameter values follow the matching sketch to live and late outputs", () 
     parseIncomingMessage({ ...update, values: [["bad", Number.POSITIVE_INFINITY]] }),
   ).toBeNull();
 });
+
+test("reconnect and cold promotion receive latest calibration despite stale controller messages", () => {
+  const hub = createOutputHub();
+  join(hub, "ui", "controller");
+  const calibration = {
+    mode: "Hold",
+    state: "active",
+    revision: 12,
+    percentile: 95,
+    measuredAt: 100,
+    raw: [0.1, 0.2, 0.3, 0.4],
+    p95: -20,
+    target: -22.5,
+    correctionDb: -2,
+  };
+  const packet = { type: "audio", deviceId: "usb", label: "Mixer", gainDb: 3, calibration };
+  expect(hub.message("ui", packet)).toBe(true);
+  expect(hub.message("ui", { ...packet, calibration: { ...calibration, revision: 11 } })).toBe(
+    false,
+  );
+  expect(hub.message("ui", { ...packet, calibration: { ...calibration, correctionDb: 45 } })).toBe(
+    false,
+  );
+  expect(join(hub, "a", "output")).toContainEqual(packet);
+  const rebuilt = join(hub, "b");
+  hub.message("b", { type: "hello", role: "output", primary: true, cold: "armed" });
+  expect(rebuilt).not.toContainEqual(packet);
+  hub.message("b", { type: "hello", role: "output", primary: true, cold: "run-2" });
+  expect(rebuilt).toContainEqual(packet);
+});

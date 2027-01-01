@@ -77,11 +77,15 @@ export function createMidiManager(
   let controlLearn = null;
   let accessStatus = "Initializing…";
   let statusTimer;
-  const navigationControls = createNavigationControls(slotsPanel, () => {
-    if (performance?.isDualEnabled()) {
-      performance.focus(performance.getOutputId() === "a" ? "b" : "a");
-    }
-  });
+  const navigationControls = createNavigationControls(
+    slotsPanel,
+    () => {
+      if (performance?.isDualEnabled()) {
+        performance.focus(performance.getOutputId() === "a" ? "b" : "a");
+      }
+    },
+    performance?.toggleAudioHold,
+  );
   const suppressed = new Set();
   const held = createMomentaryTargets(() => performance?.getOutputId() ?? "a");
 

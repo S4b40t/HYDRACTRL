@@ -4,6 +4,7 @@ export const NAVIGATION_ACTIONS = {
   previous: "Previous pending bank",
   next: "Next pending bank",
   bank: "Pending bank (selector)",
+  audioGainHold: "Audio Gain Hold",
   toggleOutputFocus: "Toggle Output Focus",
 };
 
@@ -85,7 +86,7 @@ export function createMomentaryTargets(getFocus) {
   };
 }
 
-export function createNavigationControls(slots, toggleOutputFocus) {
+export function createNavigationControls(slots, toggleOutputFocus, toggleAudioHold) {
   const buttonStates = new Map();
   const takeovers = new Map();
 
@@ -103,6 +104,10 @@ export function createNavigationControls(slots, toggleOutputFocus) {
   }
 
   function dispatch(action, binding, control) {
+    if (action === "audioGainHold") {
+      if (buttonPressed({}, control)) toggleAudioHold?.();
+      return;
+    }
     if (isContinuousAction(action)) {
       const isSlot = action === "slot";
       if (isSlot && slots.browsePreset?.(control.value)) return;

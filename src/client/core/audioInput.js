@@ -14,9 +14,11 @@
  */
 
 import { inputGainAmplitude, normalizeInputGain } from "../../audioGain.js";
-import { profileConfig } from "../../audioProfile.js";
+import { profileConfig, shared } from "../../audioProfile.js";
+import { createCalibration, validCalibration } from "../../calibration.js";
 import { createAudioMonitor } from "./audioMonitor.js";
 import { installSpectralAudio } from "./spectralAudio.js";
+import { SPECTRAL_FFT_SIZE, createBandMeter } from "./spectralBands.js";
 import { SYSTEM_AUDIO, createLoopbackCapture } from "./systemAudio.js";
 
 export const PROFILE_KEY = "hydractrl-analyzer";
@@ -96,8 +98,35 @@ const AUDIO_CAPTURE = {
 function createListener(mediaDevices, report, captureLoopback, initialGain) {
   let audio = null;
   let gainDb = initialGain;
-  // Future compensation is shared by the controller and applied once here.
-  const compensationDb = 0;
+  let compensationDb = 0;
+  let tap;
+  function disconnectTap() {
+    if (tap) tap.source.disconnect(tap.analyser);
+    tap = null;
+  }
+  function measure() {
+    const context = audio?.context;
+    if (
+      !gain ||
+      context.state !== "running" ||
+      !context.createAnalyser ||
+      missing ||
+      !isLive(stream) ||
+      !sameAudioInput(wanted, openedFor)
+    )
+      return null;
+    if (!tap) {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = SPECTRAL_FFT_SIZE;
+      analyser.smoothingTimeConstant = 0;
+      audio.source.connect(analyser);
+      tap = { source: audio.source, analyser, meter: createBandMeter(shared, context.sampleRate) };
+    }
+    const { meter, analyser } = tap;
+    analyser.getFloatFrequencyData(meter.decibels);
+    meter.measure();
+    return { time: context.currentTime, bands: Array.from(meter.rms) };
+  }
   const effectiveDb = () => gainDb + compensationDb;
   let gain = null;
   let monitor = null;
@@ -227,6 +256,7 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
           source.connect(gain);
           spectral?.setSource(null);
           clearMonitor();
+          disconnectTap();
           audio.source.disconnect(gain);
         } else {
           audio.meyda.setSource(source);
@@ -332,7 +362,8 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
     return { input, analysis, signal: monitor.sample(performance.now()) };
   }
 
-  function setGain(db) {
+  function setGain(db, correction = compensationDb) {
+    compensationDb = correction;
     gainDb = db;
     if (gain)
       gain.gain.setTargetAtTime(
@@ -344,6 +375,7 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
 
   function release() {
     clearMonitor();
+    disconnectTap();
     released = true;
     unwatch();
     spectral?.dispose();
@@ -361,6 +393,7 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
     attach,
     use,
     release,
+    measure,
     state,
     select: (config) => spectral?.select(config),
     setGain,
@@ -388,6 +421,43 @@ export function createAudioInputs(options = {}) {
     createLoopbackCapture(globalThis.hydractrlLoopback?.activate, mediaDevices);
   let choice = normalizeAudioInput(storage?.getJSON?.(AUDIO_INPUT_KEY));
   let gainDb = normalizeInputGain(storage?.getJSON?.(AUDIO_GAIN_KEY));
+  const key = "hydractrl-auto-gain";
+  const learner = options.follower ? null : createCalibration(storage?.getJSON?.(key));
+  let revision = Date.now() * 1000;
+  let calibration = learner ? { ...learner.snapshot(), revision } : null;
+  let appliedCorrection = 0;
+  let timer;
+  function publish() {
+    const next = learner.snapshot();
+    revision = Math.max(revision + 1, Date.now() * 1000);
+    if (next.correctionDb !== calibration.correctionDb)
+      for (const { listener } of listeners) listener.setGain(gainDb, next.correctionDb);
+    const changed = calibration.mode !== next.mode;
+    calibration = { ...next, revision };
+    if (changed) announce();
+    options.onCalibration?.();
+  }
+  function tick() {
+    const sample = listeners[0]?.listener.measure();
+    if (!sample && !calibration.raw) return;
+    learner.observe(sample?.time, sample?.bands);
+    publish();
+  }
+  function diagnostic(listener) {
+    if (!calibration) return null;
+    const { raw, measuredAt, correctionDb } = calibration;
+    const effectiveDb = gainDb + correctionDb;
+    const ageMs = measuredAt === null ? null : Date.now() - measuredAt;
+    return structuredClone({
+      ...calibration,
+      input: listener?.state() ?? getState(),
+      ageMs,
+      fresh: ageMs !== null && ageMs >= 0 && ageMs < 250,
+      trimDb: gainDb,
+      effectiveDb,
+      adjusted: raw?.map((x) => x * inputGainAmplitude(effectiveDb)) ?? null,
+    });
+  }
   let config = null;
   try {
     config = profileConfig(storage?.getJSON?.(PROFILE_KEY) ?? null);
@@ -419,6 +489,9 @@ export function createAudioInputs(options = {}) {
   function attach(create) {
     const listener = createListener(mediaDevices, announce, captureLoopback, gainDb);
     const hydra = listener.attach(create, choice);
+    if (calibration?.correctionDb) listener.setGain(gainDb, calibration.correctionDb);
+    if (hydra?.synth?.a) hydra.synth.a.gainSnapshot = () => diagnostic(listener);
+    if (learner && !listeners.length) timer = (options.schedule ?? setInterval)(tick, 50);
     if (config) listener.select(config);
     listeners.push({ hydra, listener });
     return hydra;
@@ -429,11 +502,22 @@ export function createAudioInputs(options = {}) {
     if (index < 0) return;
     const [{ listener }] = listeners.splice(index, 1);
     listener.release();
+    if (!listeners.length) clearInterval(timer);
+    if (index === 0 && learner) {
+      learner.clear();
+      publish();
+    }
   }
 
   /** Listen to an input, `{ deviceId, label }`, or to the system default (null). */
   async function choose(next) {
+    const before = choice;
     choice = normalizeAudioInput(next);
+    if (learner && !sameAudioInput(before, choice)) {
+      if ((before?.deviceId || before?.label) !== (choice?.deviceId || choice?.label))
+        learner.reset();
+      publish();
+    }
     storage?.setJSON?.(AUDIO_INPUT_KEY, choice);
     announce();
     await Promise.all(listeners.map(({ listener }) => listener.use(choice)));
@@ -474,11 +558,50 @@ export function createAudioInputs(options = {}) {
     choose,
     refresh,
     getChoice: () => choice,
+    getCalibration: () => structuredClone(calibration),
+    gainSnapshot: () => diagnostic(listeners[0]?.listener),
+    preferences: () => learner.preferences(),
+    configure(auto, values) {
+      learner.configure(auto, values);
+      storage?.setJSON?.(key, learner.preferences());
+      publish();
+    },
+    toggleHold() {
+      if (learner.preferences().auto) {
+        learner.toggle();
+        publish();
+      }
+    },
+    resetCalibration() {
+      learner.reset();
+      publish();
+    },
+    async follow(message) {
+      const next = message.calibration;
+      if (
+        learner ||
+        (next !== undefined && !validCalibration(next)) ||
+        (calibration && (!next || next.revision <= calibration.revision))
+      )
+        return;
+      const input = normalizeAudioInput(message.choice ?? message);
+      if (next) calibration = structuredClone(next);
+      if (message.analyzer !== undefined) this.setProfile(message.analyzer, false);
+      const trim = message.gainDb === undefined ? gainDb : normalizeInputGain(message.gainDb);
+      const correction = calibration?.correctionDb ?? 0;
+      if (trim !== gainDb || correction !== appliedCorrection) {
+        appliedCorrection = correction;
+        gainDb = trim;
+        for (const { listener } of listeners) listener.setGain(trim, correction);
+      }
+      if (!sameAudioInput(input, choice) || Object.hasOwn(message, "choice")) await choose(input);
+    },
     getProfile: () => structuredClone(config),
     setProfile(value, persist = true) {
       const next = profileConfig(value);
       if (JSON.stringify(next) === JSON.stringify(config)) return;
       config = next;
+      if (learner) publish();
       if (persist) storage?.setJSON?.(PROFILE_KEY, config);
       for (const { listener } of listeners) listener.select(config);
       announce();
@@ -490,6 +613,7 @@ export function createAudioInputs(options = {}) {
       gainDb = next;
       storage?.setJSON?.(AUDIO_GAIN_KEY, gainDb);
       for (const { listener } of listeners) listener.setGain(gainDb);
+      if (learner) publish();
       announce();
     },
     sampleMonitor: () =>
@@ -498,6 +622,7 @@ export function createAudioInputs(options = {}) {
     getState,
     list,
     dispose() {
+      clearInterval(timer);
       disposed = true;
       mediaDevices?.removeEventListener?.("devicechange", refresh);
       for (const { listener } of listeners) listener.release();

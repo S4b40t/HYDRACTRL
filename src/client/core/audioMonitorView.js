@@ -1,5 +1,6 @@
 import { INPUT_GAIN_MAX, INPUT_GAIN_MIN } from "../../audioGain.js";
 import { compatibility, names, profiles, shared } from "../../audioProfile.js";
+import { defaults, settings } from "../../calibration.js";
 import { collection } from "./collection.js";
 import { SYSTEM_AUDIO } from "./systemAudio.js";
 
@@ -14,13 +15,28 @@ export function createAudioMonitorView(section, audioInputs) {
   panel.className = "audio-monitor";
   panel.innerHTML = `
     <div class="audio-monitor-gain">
-      <label>Global Input Gain
+      <label>Input Gain · post-compensation trim
         <input type="range" min="${INPUT_GAIN_MIN}" max="${INPUT_GAIN_MAX}" step="1">
       </label>
       <output></output>
       <button type="button">Reset</button>
     </div>
     <div>
+    <label><input class="auto" type="checkbox"> Auto gain</label>
+    <button type="button" class="hold">Hold</button>
+    <button type="button" class="restart">Reset correction</button>
+    <div class="gainInfo"></div>
+    <details><summary>Advanced gain settings</summary>
+    <form class="advanced">
+    ${Object.entries(settings)
+      .map(
+        ([key, [, min, max, step, label]]) =>
+          `<label style="display:block">${label} <input type="number" required name="${key}" min="${min}" max="${max}" step="${step}"></label>`,
+      )
+      .join("")}
+    <button>Apply settings</button>
+    <button type="button" class="defaults">Restore defaults</button>
+    <div role="alert" class="invalid"></div></form></details>
     <label>Analyzer <select class="profiles"><option value="">Hydra Classic · allow Sketch overrides</option>
     ${profiles.map((p) => "<option>" + p + "</option>").join("")}</select></label>
     <input class="ranges" aria-label="Custom ranges in Hz as JSON pairs" style="width:100%" hidden>
@@ -61,6 +77,66 @@ export function createAudioMonitorView(section, audioInputs) {
   const picker = find("profiles"),
     custom = find("ranges"),
     recommended = find("recommended");
+  const form = find("advanced"),
+    auto = find("auto"),
+    hold = find("hold");
+  function fill() {
+    const prefs = audioInputs.preferences();
+    auto.checked = prefs.auto;
+    for (const [key, value] of Object.entries(prefs.config))
+      form.elements.namedItem(key).value = value;
+    find("invalid").textContent = "";
+  }
+  function display() {
+    const s = audioInputs.gainSnapshot();
+    hold.disabled = s.mode === "Manual";
+    hold.textContent = s.mode === "Hold" ? "Resume" : "Hold";
+    find("gainInfo").textContent = [
+      s.mode,
+      s.fresh ? s.state : "missing",
+      s.input.choice?.label || s.input.choice?.deviceId || "System default",
+      "Raw Total " + labelDb(s.raw ? 20 * Math.log10(s.raw[3] || 1e-12) : null),
+      "P" + s.percentile + " " + labelDb(s.p95),
+      "Target " + labelDb(s.target),
+      "Correction " + s.correctionDb.toFixed(2) + " dB",
+      "Trim " + s.trimDb + " dB",
+      "Effective " + s.effectiveDb.toFixed(2) + " dB",
+    ].join(" · ");
+  }
+  fill();
+  display();
+  auto.onchange = () => {
+    audioInputs.configure(auto.checked, audioInputs.preferences().config);
+    display();
+  };
+  hold.onclick = () => {
+    audioInputs.toggleHold();
+    display();
+  };
+  find("restart").onclick = () => {
+    audioInputs.resetCalibration();
+    display();
+  };
+  find("defaults").onclick = () => {
+    audioInputs.configure(auto.checked, defaults);
+    fill();
+    display();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    try {
+      audioInputs.configure(
+        auto.checked,
+        Object.fromEntries(
+          Object.keys(settings).map((key) => [key, form.elements.namedItem(key).valueAsNumber]),
+        ),
+      );
+      fill();
+      display();
+    } catch (error) {
+      find("invalid").textContent = error.message;
+    }
+  };
   const initial = audioInputs.getProfile();
   picker.value = initial?.profile ?? "";
   custom.value = JSON.stringify(initial?.ranges ?? shared);
@@ -114,6 +190,7 @@ export function createAudioMonitorView(section, audioInputs) {
   }
 
   function render(sample, head, defaultLabel) {
+    display();
     const input = sample?.input;
     const signal = sample?.signal;
     const info = sample?.analysis;
@@ -163,10 +240,10 @@ export function createAudioMonitorView(section, audioInputs) {
             " · " +
             (info.size ? (info.rate / info.size).toFixed(2) : "—") +
             " Hz/bin",
-          "Manual · compensation " +
-            info.compensationDb +
+          "Applied compensation " +
+            info.compensationDb.toFixed(2) +
             " dB · effective " +
-            info.effectiveDb +
+            info.effectiveDb.toFixed(2) +
             " dB",
           "Band RMS post-gain · smoothing / cutoff / scale",
           ...(info.settings ?? []).map(
