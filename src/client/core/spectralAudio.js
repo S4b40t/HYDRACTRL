@@ -1,3 +1,4 @@
+import { names, profiles, shared } from "../../audioProfile.js";
 import { copyBandRanges } from "../../spectralRanges.ts";
 import {
   SPECTRAL_FFT_SIZE,
@@ -19,6 +20,40 @@ export function installSpectralAudio(audio) {
   let source = null;
   let analyser = null;
 
+  let config = null,
+    fault = "",
+    override = "";
+  function reset() {
+    for (const a of [audio.fft, audio.bins, audio.prevBins, meter?.rms]) a?.fill(0);
+  }
+  function blocked(method) {
+    if (!config) return false;
+    override = "Ignored Sketch " + method + " (host profile locked)";
+    return true;
+  }
+  audio.analysisInfo = () => ({
+    effective: fault
+      ? "Unavailable"
+      : ranges
+        ? config?.profile === profiles[1]
+          ? profiles[1]
+          : profiles[2]
+        : profiles[0],
+    fault,
+    override,
+    rate: audio.context?.sampleRate,
+    size: ranges ? SPECTRAL_FFT_SIZE : audio.meyda?.bufferSize,
+    settings: audio.settings.map(({ smooth, cutoff, scale }) => ({ smooth, cutoff, scale })),
+    rms: meter ? Array.from(meter.rms) : null,
+  });
+  audio.readBand = (key, raw = false) => {
+    const i =
+      typeof key === "string" ? (config?.profile === profiles[1] ? names.indexOf(key) : -1) : key;
+    if (!source || audio.context?.state !== "running" || fault || !Number.isInteger(i) || i < 0)
+      return 0;
+    const value = raw ? meter?.rms[i] : audio.fft[i];
+    return Number.isFinite(value) ? (raw ? value : Math.min(1, Math.max(0, value))) : 0;
+  };
   function disconnect() {
     if (analyser) source.disconnect(analyser);
     analyser = null;
@@ -27,7 +62,9 @@ export function installSpectralAudio(audio) {
   function setSource(next) {
     if (source === next) return;
     disconnect();
+    if (next && ranges) fault = "";
     source = next;
+    reset();
   }
 
   function clear() {
@@ -43,7 +80,7 @@ export function installSpectralAudio(audio) {
     audio.ctx.clearRect(0, 0, audio.canvas.width, audio.canvas.height);
   }
 
-  audio.setBandRanges = (next) => {
+  function configure(next) {
     const copy = copyBandRanges(next);
     // Hydra reuses this context when getUserMedia completes. Creating it
     // lazily here makes synchronous Nyquist validation possible before permission.
@@ -65,11 +102,34 @@ export function installSpectralAudio(audio) {
     ranges = copy;
     meter = nextMeter;
     audio.canvas.title = copy.map(([low, high], i) => `${i}: ${low}–${high} Hz`).join("\n");
-  };
+  }
 
   audio.getBandRanges = () => ranges?.map(([low, high]) => [low, high]) ?? null;
-  audio.clearBandRanges = clear;
+  audio.clearBandRanges = () => {
+    if (!blocked("clearBandRanges")) clear();
+  };
+  audio.setBandRanges = (next) => {
+    if (!blocked("setBandRanges")) configure(next);
+  };
+  audio.replayBands = () => (config ? undefined : audio.getBandRanges());
+  audio.restoreBands = (next) => {
+    if (!config) next === null ? clear() : configure(next);
+  };
+  function select(next) {
+    config = next;
+    fault = override = "";
+    clear();
+    reset();
+    try {
+      if (next?.profile === profiles[1]) configure(shared);
+      else if (next?.ranges) configure(next.ranges);
+    } catch (error) {
+      fault = error.message;
+    }
+  }
+
   audio.setBins = (count) => {
+    if (blocked("setBins")) return;
     // Preserve the current mode if Hydra's Array(count) would throw.
     setLegacyBins(count);
     if (!ranges) return;
@@ -108,25 +168,37 @@ export function installSpectralAudio(audio) {
   // Hydra invokes this after its original loudness and beat processing, so
   // range changes from an onBeat handler take effect in the current frame.
   audio._updateCustomBins = () => {
+    if (fault || (!source && config)) {
+      reset();
+      return true;
+    }
     if (!ranges) return false;
 
     let levels = null;
     if (source && audio.context.state === "running") {
-      if (!analyser) {
-        analyser = audio.context.createAnalyser();
-        analyser.fftSize = SPECTRAL_FFT_SIZE;
-        analyser.smoothingTimeConstant = 0;
-        source.connect(analyser);
+      try {
+        if (!analyser) {
+          const node = audio.context.createAnalyser();
+          node.fftSize = SPECTRAL_FFT_SIZE;
+          node.smoothingTimeConstant = 0;
+          source.connect(node);
+          analyser = node;
+        }
+        analyser.getFloatFrequencyData(meter.decibels);
+        levels = meter.measure();
+      } catch (error) {
+        fault = error.message;
+        reset();
       }
-      analyser.getFloatFrequencyData(meter.decibels);
-      levels = meter.measure();
     }
+    if (!levels && config) reset();
     updateBandControls(audio, levels);
     if (audio.isDrawing) audio.draw();
     return true;
   };
 
   return {
+    select,
     setSource,
     dispose() {
       clear();

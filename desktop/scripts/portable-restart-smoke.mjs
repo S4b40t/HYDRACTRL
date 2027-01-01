@@ -83,6 +83,7 @@ try {
     bankKey,
   );
   await page.evaluate(async () => {
+    localStorage.setItem("hydractrl-analyzer", JSON.stringify({ profile: "Shared Spectrum" }));
     await window.hydractrlDesktop.updateSettings({ output: { width: 1600, height: 900 } });
   });
   await page.evaluate(
@@ -103,6 +104,12 @@ assert.equal(firstProcess.exitCode, 0);
 const second = await start();
 const secondProcess = second.app.process();
 try {
+  assert.equal(
+    await second.page.evaluate(
+      () => window.hydractrl.plugins.getApi("audio-input").getProfile()?.profile,
+    ),
+    "Shared Spectrum",
+  );
   assert.notEqual(secondProcess.pid, firstProcess.pid);
   assert.equal(second.state.settings.output.width, 1600);
   assert.equal(second.state.settings.output.height, 900);

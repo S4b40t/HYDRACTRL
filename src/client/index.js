@@ -35,11 +35,11 @@ import { createRenderLoop } from "./core/renderLoop.js";
 import { createSettingsWindow } from "./core/settingsWindow.js";
 import {
   acceptCandidate,
-  prepareCandidate,
   blockedRun,
   diagnostic,
   executed,
   failed,
+  prepareCandidate,
 } from "./core/setupExecution.js";
 import { setupPanel } from "./core/setupPanel.js";
 import { openSetup } from "./core/setupStore.js";
@@ -440,7 +440,11 @@ async function rebuildOutput(outputId, editor) {
       parameterRun: nextParameterRun(),
     },
     live: lane.candidate ? { values: {} } : capture(lane.definitions, lane.parameters.snapshot()),
-    audio: { choice: audioInputs.getChoice(), gainDb: audioInputs.getGain() },
+    audio: {
+      analyzer: audioInputs.getProfile(),
+      choice: audioInputs.getChoice(),
+      gainDb: audioInputs.getGain(),
+    },
   });
   lane.rebuilding = true;
   events.emit("setup:execution", { outputId, rebuilding: true });

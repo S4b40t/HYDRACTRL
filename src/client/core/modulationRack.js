@@ -87,7 +87,7 @@ export function rack(clock, audio, metadata, frame) {
     const result = item.process(
       manual,
       { ...time, localBeat: position },
-      audio?.fft,
+      typeof c.band === "string" ? audio?.readBand : audio?.fft,
       dedicated && c.bipolar ? intensity(Math.round(amount * 127), true) : amount,
       react,
       item.bypass,

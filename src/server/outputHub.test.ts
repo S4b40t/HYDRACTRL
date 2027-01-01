@@ -398,6 +398,12 @@ describe("createOutputHub", () => {
     expect(output.at(-1)).toEqual(input);
     expect(hub.message("o1", input)).toBe(false);
 
+    const configured = { ...input, analyzer: { profile: "Shared Spectrum" } };
+    expect(hub.message("c1", configured)).toBe(true);
+    expect(join(hub, "recovered", "output")).toEqual([configured]);
+    expect(
+      parseIncomingMessage({ ...input, analyzer: { profile: "Custom", ranges: [[20, 10]] } }),
+    ).toBeNull();
     // Back to the system default: a late output hears that, not the old input
     const standard = { type: "audio", deviceId: "", label: "" } as const;
     hub.message("c1", standard);

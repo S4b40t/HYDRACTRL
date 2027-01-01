@@ -183,6 +183,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   footer.querySelector("button").onclick = () => save(false);
   inherit.onclick = () => save(true);
   const options = {
+    band: ["Low", "Mid", "High", "Total", ...Array.from({ length: 256 }, (_, i) => String(i))],
     source: ["Audio", "Tempo", "Free"],
     alignment: ["Auto", "Global", "Local"],
     returnMode: ["Jump", "Back and forth", "Smooth return"],
@@ -324,7 +325,7 @@ export function modulationPanel({ store, contexts, events, send }) {
           : k === "bipolar"
             ? "MOD CC 62–65 is neutral"
             : k === "band"
-              ? "FFT band, zero based"
+              ? "Shared Spectrum name or zero-based FFT index"
               : k + unit + " · " + selected.name;
       if (options[k])
         for (const v of options[k])
@@ -349,7 +350,16 @@ export function modulationPanel({ store, contexts, events, send }) {
       if (k === "bipolar") el.checked = !!c[k];
       else el.value = c[k] ?? options[k]?.[0];
       el.onchange = () =>
-        edit(k, k === "bipolar" ? el.checked : options[k] ? el.value : el.valueAsNumber);
+        edit(
+          k,
+          k === "bipolar"
+            ? el.checked
+            : k === "band" && /^\d+$/.test(el.value)
+              ? Number(el.value)
+              : options[k]
+                ? el.value
+                : el.valueAsNumber,
+        );
       if (duration) followerDuration(el, c[k], (value) => edit(k, value));
       if (k === "smoothing" && c.dynamics === "Spring" && c.excitation === "Impulse") {
         el.disabled = true;

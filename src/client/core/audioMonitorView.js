@@ -1,4 +1,6 @@
 import { INPUT_GAIN_MAX, INPUT_GAIN_MIN } from "../../audioGain.js";
+import { compatibility, names, profiles, shared } from "../../audioProfile.js";
+import { collection } from "./collection.js";
 import { SYSTEM_AUDIO } from "./systemAudio.js";
 
 function labelDb(db) {
@@ -18,7 +20,19 @@ export function createAudioMonitorView(section, audioInputs) {
       <output></output>
       <button type="button">Reset</button>
     </div>
+    <div>
+    <label>Analyzer <select class="profiles"><option value="">Hydra Classic · allow Sketch overrides</option>
+    ${profiles.map((p) => "<option>" + p + "</option>").join("")}</select></label>
+    <input class="ranges" aria-label="Custom ranges in Hz as JSON pairs" style="width:100%" hidden>
+    <button type="button" class="apply">Apply</button>
+    <button type="button" class="recommended" hidden>Apply Collection profile</button>
+    <div class="problem" role="alert"></div>
+    <div class="summary"></div>
+    </div>
     <p class="audio-monitor-source"></p>
+    <div class="meters"></div>
+    <details><summary>Analysis &amp; conditioning</summary>
+    <div class="technical" style="white-space:pre-wrap;max-height:12em;overflow:auto"></div>
     <div class="audio-monitor-readings">
       <div>
         <strong>Raw input</strong>
@@ -32,9 +46,10 @@ export function createAudioMonitorView(section, audioInputs) {
         <div class="audio-monitor-bins"></div>
       </div>
     </div>
+    </details>
   `;
   const events = new AbortController();
-  const slider = panel.querySelector("input");
+  const slider = panel.querySelector("input[type=range]");
   const value = panel.querySelector("output");
   const reset = panel.querySelector("button");
   const canvas = panel.querySelector("canvas");
@@ -42,6 +57,41 @@ export function createAudioMonitorView(section, audioInputs) {
   const levels = panel.querySelector(".audio-monitor-levels");
   const processed = panel.querySelector(".audio-monitor-processed");
   const bins = panel.querySelector(".audio-monitor-bins");
+  const find = (cls) => panel.querySelector("." + cls);
+  const picker = find("profiles"),
+    custom = find("ranges"),
+    recommended = find("recommended");
+  const initial = audioInputs.getProfile();
+  picker.value = initial?.profile ?? "";
+  custom.value = JSON.stringify(initial?.ranges ?? shared);
+  const update = () => {
+    custom.hidden = picker.value !== "Custom";
+  };
+  update();
+  const expected = () => collection().data.metadata?.audio?.profile;
+  function apply(profile) {
+    try {
+      audioInputs.setProfile(
+        profile
+          ? { profile, ranges: profile === "Custom" ? JSON.parse(custom.value) : undefined }
+          : null,
+      );
+      picker.value = profile;
+      update();
+      find("problem").textContent = "";
+    } catch (error) {
+      find("problem").textContent = error.message;
+    }
+  }
+  picker.addEventListener("change", update, { signal: events.signal });
+  find("apply").addEventListener("click", () => apply(picker.value), { signal: events.signal });
+  recommended.addEventListener("click", () => apply(expected()), { signal: events.signal });
+  const meters = find("meters");
+  for (const name of names) {
+    const row = doc.createElement("div");
+    row.innerHTML = '<meter min="0" max="1"></meter> <span></span>';
+    meters.append(row);
+  }
   const drawing = canvas.getContext("2d");
 
   slider.addEventListener("input", () => audioInputs.setGain(slider.valueAsNumber), {
@@ -66,6 +116,68 @@ export function createAudioMonitorView(section, audioInputs) {
   function render(sample, head, defaultLabel) {
     const input = sample?.input;
     const signal = sample?.signal;
+    const info = sample?.analysis;
+    const config = audioInputs.getProfile(),
+      wanted = expected();
+    recommended.hidden = !profiles.includes(wanted);
+    const effective = info?.effective;
+    const warning = compatibility(config, wanted);
+    find("summary").classList.toggle(
+      "alert",
+      Boolean(
+        warning || info?.fault || info?.override || (wanted && effective && wanted !== effective),
+      ),
+    );
+    find("summary").textContent = [
+      "Global " + (config?.profile ?? "Hydra Classic · unlocked"),
+      "Collection " + (typeof wanted === "string" ? wanted : "—"),
+      "Effective " + (effective ?? "—"),
+      warning,
+      wanted && effective && wanted !== effective ? "Collection differs from output" : "",
+      info?.fault,
+      info?.override,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    meters.hidden = effective !== profiles[1];
+    if (!meters.hidden)
+      names.forEach((name, i) => {
+        const row = meters.children[i],
+          level = signal?.fft?.[i] ?? 0;
+        row.firstChild.value = level;
+        row.lastChild.textContent =
+          name +
+          " " +
+          shared[i].join("–") +
+          " Hz · RMS " +
+          (signal ? info.rms[i].toFixed(4) : "—") +
+          " · Level " +
+          level.toFixed(3) +
+          (level >= 1 ? " SAT" : "");
+      });
+    find("technical").textContent = info
+      ? [
+          (info.rate ?? "—") +
+            " Hz · FFT " +
+            (info.size ?? "—") +
+            " · " +
+            (info.size ? (info.rate / info.size).toFixed(2) : "—") +
+            " Hz/bin",
+          "Manual · compensation " +
+            info.compensationDb +
+            " dB · effective " +
+            info.effectiveDb +
+            " dB",
+          "Band RMS post-gain · smoothing / cutoff / scale",
+          ...(info.settings ?? []).map(
+            (s, i) =>
+              i +
+              "  " +
+              [s.smooth, s.cutoff, s.scale].join(" / ") +
+              (info.rms && signal ? " · RMS " + info.rms[i].toFixed(5) : ""),
+          ),
+        ].join("\n")
+      : "Waiting for analysis";
     const name =
       input?.device?.label ||
       (!input?.listening && input?.choice?.label) ||
@@ -98,7 +210,7 @@ export function createAudioMonitorView(section, audioInputs) {
           .map((entry, i) => {
             const range = signal.ranges?.[i];
             const name = range ? `${range[0]}–${range[1]} Hz` : `Bin ${i}`;
-            return `${name}  FFT ${entry.toFixed(3)}  ·  Energy ${(signal.energy[i] ?? 0).toFixed(3)}`;
+            return `${name}  FFT ${entry.toFixed(3)}${entry >= 1 ? " SAT" : ""}  ·  Energy ${(signal.energy[i] ?? 0).toFixed(3)}`;
           })
           .join("\n")
       : "FFT — · energy —";

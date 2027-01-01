@@ -463,6 +463,34 @@ async function main() {
         await inMainWindow('hydractrlDesktop.startOutput("b")');
         for (let i = 0; i < 60 && !(await getState()).outputB?.fps; i++) await sleep(250);
         await sleep(700);
+        if (flag("--spectrum")) {
+          await inMainWindow('hydractrlDesktop.openSettings("audio")');
+          for (let i = 0; i < 60; i++) {
+            if (
+              await inSettings('!!document.querySelector(".audio-monitor .profiles")').catch(
+                () => false,
+              )
+            )
+              break;
+            await sleep(200);
+          }
+          await inSettings(
+            'document.querySelector(".audio-monitor .profiles").value="Shared Spectrum";document.querySelector(".audio-monitor .apply").click();true',
+          );
+          await sleep(800);
+          const probe = "hydractrlOutput.sampleAudioMonitor().analysis.effective";
+          for (const id of ["b", "a"]) {
+            await inMainWindow('hydractrl.performance.focus("' + id + '");true');
+            await sleep(350);
+            const profiles = [await inOutput(probe), await inWindow(b, "B", probe)];
+            check(
+              "Shared Spectrum on both outputs with focus " + id,
+              profiles.every((p) => p === "Shared Spectrum"),
+              JSON.stringify(profiles),
+            );
+          }
+          await inSettings("window.close();true").catch(() => {});
+        }
         await inMain(
           'globalThis.savedBox=electron.dialog.showMessageBox;electron.dialog.showMessageBox=async(w,o)=>{if(o.defaultId!==0 || o.cancelId!==0 || !o.message.startsWith("Rebuild Output"))throw Error("Unexpected confirmation");return {response:1}}',
         );
@@ -486,9 +514,14 @@ async function main() {
                   "window.coldCount=(window.coldCount||0)+1;setFunction({name:'coldProbe',type:'color',inputs:[],glsl:'return _c0 * " +
                   (id === "a" ? "0.5" : "0.9") +
                   ";'})",
-                main: "osc().coldProbe().out()",
+                main: flag("--spectrum")
+                  ? 'a.setBins(8);if(a.fft.length!==4 || hydractrl.audio.level("Low")!==a.fft[0] || !Number.isFinite(hydractrl.audio.raw("Total"))) throw Error("Shared measurement mismatch");osc().coldProbe().out()'
+                  : "osc().coldProbe().out()",
               },
-              audio: { choice: null },
+              audio: {
+                choice: null,
+                ...(flag("--spectrum") ? { analyzer: { profile: "Shared Spectrum" } } : {}),
+              },
               live: { values: {} },
             };
             const result = await inMainWindow(
@@ -500,6 +533,15 @@ async function main() {
             if (!result.success) throw Error(JSON.stringify(result));
             const after = await inMain("return [" + target + ".id," + sibling + ".id]");
             const count = await inWindow(target, id, "window.coldCount");
+            if (
+              flag("--spectrum") &&
+              (await inWindow(
+                target,
+                id,
+                "hydractrlOutput.sampleAudioMonitor().analysis.effective",
+              )) !== "Shared Spectrum"
+            )
+              throw Error("Lost analyzer on rebuild");
             const kept = await inWindow(
               sibling,
               "sibling",
@@ -557,17 +599,17 @@ async function main() {
             true`);
           for (const [text, expected] of [
             ["(", "Failed"],
-            [broken, "Failed"],
-            [valid, "Current"],
+            [broken, "Rebuild failed · Run unavailable"],
+            [valid, "Running"],
             [
               valid + ";setFunction({name:'unusedBad',type:'src',inputs:[],glsl:'invalid;'})",
-              "Current",
+              "Running",
             ],
-            [valid, "Modified since execution"],
+            [valid, "Setup changed"],
           ]) {
             const before = await inMain("return " + OUTPUT_WINDOW + ".id");
             await inMainWindow("startCold(" + JSON.stringify(text) + ");true");
-            if (expected === "Modified since execution") {
+            if (expected === "Setup changed") {
               await inMainWindow("document.getElementById('run-btn').click();true");
               const blocked = await inMainWindow(
                 "document.querySelector('.error-notification')?.textContent",
@@ -578,7 +620,7 @@ async function main() {
                 blocked,
               );
             }
-            if (expected === "Modified since execution")
+            if (expected === "Setup changed")
               await inMainWindow(
                 "setDraft(" +
                   JSON.stringify(valid + " // newer") +
@@ -597,7 +639,7 @@ async function main() {
               "Setup action " + expected,
               report.status.endsWith(expected) &&
                 (text === "(" ? before === after : before !== after) &&
-                (expected !== "Modified since execution" || report.focus === "b"),
+                (expected !== "Setup changed" || report.focus === "b"),
               JSON.stringify({ before, after, report }),
             );
           }

@@ -34,11 +34,12 @@ export function createBandMeter(ranges, sampleRate, fftSize = SPECTRAL_FFT_SIZE)
 
   return {
     decibels: new Float32Array(fftSize / 2),
+    rms: new Float64Array(bands.length),
     levels: new Float64Array(bands.length),
     measure() {
       for (let i = first; i <= last; i += 1) {
         const db = this.decibels[i];
-        const power = Number.isFinite(db) ? 10 ** (Math.min(0, db) / 10) : 0;
+        const power = Number.isFinite(db) ? 10 ** (db / 10) : 0;
         powers[i] = i === 0 ? power / 2 : power;
         sums[i + 1] = sums[i] + powers[i];
       }
@@ -48,8 +49,8 @@ export function createBandMeter(ranges, sampleRate, fftSize = SPECTRAL_FFT_SIZE)
         if (last > first) {
           power += sums[last] - sums[first + 1] + powers[last] * lastWeight;
         }
-        this.levels[i] =
-          Math.sqrt(Math.max(0, power) * POWER_TO_MEAN_SQUARE) * RMS_TO_CONTROL_UNITS;
+        this.rms[i] = Math.sqrt(Math.max(0, power) * POWER_TO_MEAN_SQUARE);
+        this.levels[i] = this.rms[i] * RMS_TO_CONTROL_UNITS;
       }
       return this.levels;
     },

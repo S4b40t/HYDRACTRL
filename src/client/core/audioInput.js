@@ -14,10 +14,12 @@
  */
 
 import { inputGainAmplitude, normalizeInputGain } from "../../audioGain.js";
+import { profileConfig } from "../../audioProfile.js";
 import { createAudioMonitor } from "./audioMonitor.js";
 import { installSpectralAudio } from "./spectralAudio.js";
 import { SYSTEM_AUDIO, createLoopbackCapture } from "./systemAudio.js";
 
+export const PROFILE_KEY = "hydractrl-analyzer";
 export const AUDIO_GAIN_KEY = "hydractrl-input-gain-db";
 export const AUDIO_INPUT_KEY = "hydractrl-audio-input";
 
@@ -94,6 +96,9 @@ const AUDIO_CAPTURE = {
 function createListener(mediaDevices, report, captureLoopback, initialGain) {
   let audio = null;
   let gainDb = initialGain;
+  // Future compensation is shared by the controller and applied once here.
+  const compensationDb = 0;
+  const effectiveDb = () => gainDb + compensationDb;
   let gain = null;
   let monitor = null;
   let monitorTimeout;
@@ -181,7 +186,10 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
     const tracks = opened.getAudioTracks?.() ?? [];
     const onEnded = () => {
       if (opened !== stream || released) return;
-      if (!isLive(opened)) spectral?.setSource(null);
+      if (!isLive(opened)) {
+        clearMonitor();
+        spectral?.setSource(null);
+      }
       missing = Boolean(wanted);
       report();
       use(wanted);
@@ -217,6 +225,7 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
         const source = audio.context.createMediaStreamSource(opened.stream);
         if (gain) {
           source.connect(gain);
+          spectral?.setSource(null);
           clearMonitor();
           audio.source.disconnect(gain);
         } else {
@@ -247,7 +256,7 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
       if (released) return state();
       if (audio?.context?.createGain && audio.source && audio.meyda) {
         gain = audio.context.createGain();
-        gain.gain.value = inputGainAmplitude(gainDb);
+        gain.gain.value = inputGainAmplitude(effectiveDb());
         audio.meyda.setSource(gain);
         audio.source.connect(gain);
       }
@@ -312,19 +321,25 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
 
   function sampleMonitor() {
     const input = state();
+    const analysis = { ...audio?.analysisInfo?.(), effectiveDb: effectiveDb(), compensationDb };
     if (!input.listening || audio?.context?.state !== "running" || !gain) {
       clearMonitor();
-      return { input, signal: null };
+      return { input, analysis, signal: null };
     }
     monitor ??= createAudioMonitor(audio, audio.source, gain);
     clearTimeout(monitorTimeout);
     monitorTimeout = setTimeout(clearMonitor, 500);
-    return { input, signal: monitor.sample(performance.now()) };
+    return { input, analysis, signal: monitor.sample(performance.now()) };
   }
 
   function setGain(db) {
     gainDb = db;
-    if (gain) gain.gain.setTargetAtTime(inputGainAmplitude(db), audio.context.currentTime, 0.015);
+    if (gain)
+      gain.gain.setTargetAtTime(
+        inputGainAmplitude(effectiveDb()),
+        audio.context.currentTime,
+        0.015,
+      );
   }
 
   function release() {
@@ -347,6 +362,7 @@ function createListener(mediaDevices, report, captureLoopback, initialGain) {
     use,
     release,
     state,
+    select: (config) => spectral?.select(config),
     setGain,
     sampleMonitor,
     clearMonitor,
@@ -372,6 +388,12 @@ export function createAudioInputs(options = {}) {
     createLoopbackCapture(globalThis.hydractrlLoopback?.activate, mediaDevices);
   let choice = normalizeAudioInput(storage?.getJSON?.(AUDIO_INPUT_KEY));
   let gainDb = normalizeInputGain(storage?.getJSON?.(AUDIO_GAIN_KEY));
+  let config = null;
+  try {
+    config = profileConfig(storage?.getJSON?.(PROFILE_KEY) ?? null);
+  } catch (error) {
+    console.warn(error);
+  }
   let disposed = false;
   let defaultOutput;
   let deviceRevision = 0;
@@ -397,6 +419,7 @@ export function createAudioInputs(options = {}) {
   function attach(create) {
     const listener = createListener(mediaDevices, announce, captureLoopback, gainDb);
     const hydra = listener.attach(create, choice);
+    if (config) listener.select(config);
     listeners.push({ hydra, listener });
     return hydra;
   }
@@ -451,6 +474,15 @@ export function createAudioInputs(options = {}) {
     choose,
     refresh,
     getChoice: () => choice,
+    getProfile: () => structuredClone(config),
+    setProfile(value, persist = true) {
+      const next = profileConfig(value);
+      if (JSON.stringify(next) === JSON.stringify(config)) return;
+      config = next;
+      if (persist) storage?.setJSON?.(PROFILE_KEY, config);
+      for (const { listener } of listeners) listener.select(config);
+      announce();
+    },
     getGain: () => gainDb,
     setGain(db) {
       const next = normalizeInputGain(db);

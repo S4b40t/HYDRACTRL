@@ -1,3 +1,4 @@
+import { profileConfig } from "../../audioProfile.js";
 import { validateExecution } from "./adapters.js";
 import { tickHydra } from "./dynamics.js";
 import { resolvePreset } from "./presets.js";
@@ -21,6 +22,11 @@ export function validateDraft({ outputId, sketch, live, audio }, target) {
     Object.values(live.values).some((v) => !Number.isFinite(v))
   )
     return "Invalid execution payload";
+  try {
+    if (audio.analyzer !== undefined) profileConfig(audio.analyzer);
+  } catch (error) {
+    return error.message;
+  }
   return checkSketchSyntax(sketch) || validateExecution(sketch.metadata) || true;
 }
 

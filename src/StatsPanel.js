@@ -231,7 +231,7 @@ export function createStatsPanel({ midi = true, breakout = true, hydra, link } =
   const spectralHelp = document.createElement("p");
   spectralHelp.className = "hint";
   spectralHelp.textContent =
-    "Sketches configure spectral bands through a.setBandRanges() and read them through a.fft.";
+    "Apply an analyzer globally. Unlocked Classic allows Sketch range changes. Custom uses JSON pairs in Hz.";
   audioInputSection.append(spectralHelp);
 
   // Create a theme settings section

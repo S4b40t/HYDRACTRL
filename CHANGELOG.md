@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.13] - 2027-01-01
+
+- Add host audio profiles, Shared Spectrum RMS and level readings, named MOD bands and Collection compatibility monitoring.
+
 ## [1.2.2-portable.biotech.12] - 2027-01-01
 
 Prepare a stored Sketch without running it, then rebuild the selected output explicitly.

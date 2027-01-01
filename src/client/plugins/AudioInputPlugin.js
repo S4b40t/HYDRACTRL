@@ -79,7 +79,11 @@ export function createAudioInputPlugin() {
             if (monitoring && view.isVisible() && outputId === ctx.getFocusedOutput?.()) {
               if (remote) audioInputs.clearMonitor();
               const sample = remote ? remote.sample : audioInputs.sampleMonitor();
-              view.render(sample, remote?.source ?? "Preview", defaultLabel);
+              view.render(
+                sample,
+                remote ? remote.source + " · Output " + (outputId ?? "a").toUpperCase() : "Preview",
+                defaultLabel,
+              );
             }
           } catch (_error) {
             if (monitoring) view.render(null, "Output", defaultLabel);
@@ -173,6 +177,7 @@ export function createAudioInputPlugin() {
         api: {
           refresh,
           showMonitor,
+          getProfile: () => audioInputs.getProfile(),
           getState: () => audioInputs.getState(),
           /** Listen to an input, `{ deviceId, label }`, or to the system default (null). */
           choose: (input) => audioInputs.choose(input),

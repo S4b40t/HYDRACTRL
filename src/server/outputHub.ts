@@ -39,6 +39,7 @@
  */
 
 import { normalizeInputGain } from "../audioGain.js";
+import { profileConfig } from "../audioProfile.js";
 import { normalizeCatalog, normalizeHues } from "../client/core/chromaticControl.js";
 import { CODE_DISPLAY_MODES, normalizeProjection } from "../client/core/editorSnapshot.js";
 import {
@@ -159,6 +160,7 @@ export interface AudioMessage {
   type: "audio";
   deviceId: string;
   label: string;
+  analyzer?: ReturnType<typeof profileConfig>;
   gainDb?: number;
 }
 
@@ -505,10 +507,18 @@ export function parseIncomingMessage(raw: unknown): IncomingMessage | null {
       if (deviceId.length > MAX_AUDIO_INPUT_LENGTH || label.length > MAX_AUDIO_INPUT_LENGTH) {
         return null;
       }
+      let analyzer: AudioMessage["analyzer"];
+      try {
+        if (message.analyzer !== undefined) analyzer = profileConfig(message.analyzer);
+      } catch {
+        return null;
+      }
+      const base: AudioMessage = { type: "audio", deviceId, label };
+      if (analyzer !== undefined) base.analyzer = analyzer;
       const gainDb = message.gainDb;
-      if (gainDb === undefined) return { type: "audio", deviceId, label };
+      if (gainDb === undefined) return base;
       if (typeof gainDb !== "number" || !Number.isFinite(gainDb)) return null;
-      return { type: "audio", deviceId, label, gainDb: normalizeInputGain(gainDb) };
+      return { ...base, gainDb: normalizeInputGain(gainDb) };
     }
     case "executed":
       return isRunId(message.parameterRun) && typeof message.success === "boolean"

@@ -19,6 +19,10 @@ export function createInstrument(h, scope, clock, register, runId, metadata, reg
   const processors = rack(clock, h.synth?.a, current, dynamics.frame);
   const api = Object.freeze({
     version: 1,
+    audio: Object.freeze({
+      raw: runtime.guard((key) => h.synth?.a?.readBand?.(key, true) ?? 0),
+      level: runtime.guard((key) => h.synth?.a?.readBand?.(key) ?? 0),
+    }),
     dynamics,
     runtime,
     clock,

@@ -177,9 +177,10 @@ async function executeOne(
   try {
     runningParameters.delete(hydra);
     const audio = hydra.synth?.a;
-    if (bandRanges === null) audio?.clearBandRanges?.();
+    if (audio?.restoreBands && bandRanges !== undefined) audio.restoreBands(bandRanges);
+    else if (bandRanges === null) audio?.clearBandRanges?.();
     else if (bandRanges !== undefined) audio?.setBandRanges?.(bandRanges);
-    const startingBands = audio?.getBandRanges?.();
+    const startingBands = audio?.replayBands ? audio.replayBands() : audio?.getBandRanges?.();
 
     // Reset all outputs so leftovers from the previous sketch don't linger
     resetOutputs(hydra);

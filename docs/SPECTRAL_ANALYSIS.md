@@ -1,5 +1,48 @@
 # Spectral analysis
 
+## Audio Addendum D · biotech.13
+
+In Settings → Audio choose Shared Spectrum and press Apply. This is the recommended Biotech profile. Existing installations open in unlocked Hydra Classic until explicitly configured. The global preference lives in `hydractrl-analyzer`. Collection JSON can recommend a profile with this top-level metadata fragment.
+
+```json
+{"metadata":{"audio":{"profile":"Shared Spectrum"}}}
+```
+
+Settings compares this recommendation with the global selection and focused renderer. Apply Collection profile is explicit and global. Focus, scene load, Run and Load Without Running never apply recommendations. A Custom recommendation uses the ranges in the editor, initially the saved Custom ranges or the four shared pairs. Check those pairs before applying. Custom accepts 1–64 ordered JSON pairs in Hz. Overlap is allowed. Each renderer rejects upper edges above its Nyquist limit and displays the error with readings disabled. Select a supported profile to recover.
+
+| Index | Name | Hz |
+|---|---|---|
+| 0 | Low | 30–150 |
+| 1 | Mid | 250–2000 |
+| 2 | High | 4000–12000 |
+| 3 | Total | 30–16000 |
+
+Total integrates its full interval independently, including gaps. Each running spectral renderer reads one Blackman FFT per tick for all bands. At 44.1/48 kHz the 4096 samples span 92.9/85.3 ms with 10.77/11.72 Hz spacing. A and B retain separate capture graphs and clocks, so their window positions, smoothing history and readings can differ. Selecting a profile reuses capture. Replacing the renderer or input clears measurement history. MIDI focus changes only which output the monitor samples. The existing temporary 8192-point monitor taps provide broadband pre/post gain diagnostics and a separate raw display spectrum while Settings is sampling.
+
+### Integration contract for Gepeto
+
+```js
+const bassRms = () => hydractrl.audio.raw("Low")
+const mid = () => hydractrl.audio.level("Mid")
+const high = () => hydractrl.audio.level("High")
+const total = () => hydractrl.audio.level("Total")
+const bass = () => hydractrl.audio.level(0)
+```
+
+Read inside a render callback. All consumers read the current tick without running another FFT. Both functions accept zero-based indices. Names are case-sensitive and available only in Shared Spectrum. Missing bands, unavailable input and unsupported names return zero. A disposed execution's guarded functions return undefined. Hit and Playing have no host measurement contract yet.
+
+- Raw is estimated linear band RMS relative to full-scale sample amplitude after manual gain, before conditioning. A 0.1 peak sine well inside a band reads about 0.07071 RMS. Use 20 log10(RMS) for dBFS with zero at minus infinity. Classic exposes no band RMS and raw returns zero. The input meter reports pre-gain broadband RMS and peak in dBFS.
+- Level is bounded to 0–1. For spectral profiles it matches `a.fft[index]`. The provisional `updateBandControls` uses 100 × RMS in control units, then per-frame smoothing, cutoff subtraction, division by scale and clamping. The independent `createBandMeter` provides unscaled `rms` for replacement normalization. Classic keeps Hydra's original potentially unbounded FFT values for existing Sketches and numeric MOD.
+- Expressive response stays in each parameter's MOD processor. A destination modulation record can use `{"source":"Audio","wave":"Energy","band":"Total"}` or numeric `"band":3`. Compare Settings readings to the destination MOD panel. Avoid reapplying sensitivity, response, depth or REACT in Setup.
+
+An explicitly applied profile locks topology. Calls to `setBins`, `setBandRanges` and `clearBandRanges` are ignored and diagnosed. Historical range replay is bypassed. Conditioning setters and per-bin settings remain live and visible under Analysis & conditioning. Direct replacement of analyzer internals is unsupported. Select unlocked Classic for the legacy Sketch API and replay behavior described below.
+
+Manual gain feeds one gain node per renderer with a 15 ms target time constant. Compensation is currently 0 dB. For Auto, elect one input observer independent of MIDI focus, measure upstream of that node and publish learned dB from the controller to both outputs. Keep manual trim separate, freeze only compensation in Hold and define reset behavior for device changes. The temporary monitor closes when idle, so learning will need an independent lifetime on the same source. Keep MOD and REACT downstream.
+
+Run `node scripts/shared-spectrum.mjs` with Edge or set BIOTECH_CHROMIUM to a Chromium executable. The generated-signal regression extends Biotech's `tests/webgl/audio-bands.mjs`. For packaged verification use a disposable copy with `node desktop/scripts/smoke.mjs --executable <path> --portable-fixture --rebuild --spectrum`.
+
+## Legacy Sketch configuration
+
 HYDRACTRL can expose frequency ranges in Hz through the existing `a.fft` array. Each range produces one control value. Sketches and Setup helpers such as Biotech's `audioLevel(0)` and `audioAverage([0, 1])` can read the array as before.
 
 ## Sketch API

@@ -174,6 +174,7 @@ export function createOutputSyncPlugin(options = {}) {
         if (!socket || audioInput === undefined) return false;
         const configuration = {
           type: "audio",
+          analyzer: ctx.audioInputs?.getProfile?.(),
           deviceId: audioInput?.deviceId || "",
           label: audioInput?.label || "",
           ...(audioGain === undefined ? {} : { gainDb: audioGain }),

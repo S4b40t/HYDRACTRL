@@ -1,3 +1,4 @@
+import { names } from "../../audioProfile.js";
 import { hitDrive } from "./hitDrive.js";
 import { coordinate, tempo } from "./musicalClock.js";
 import { advanceSpring, angularFrequency } from "./spring.js";
@@ -86,6 +87,7 @@ export function normalizeMod(input, d) {
     ["offset", -2, 2],
     ["band", 0, 255],
   ]) {
+    if (k === "band" && names.includes(c[k])) continue;
     if (!Number.isFinite(c[k]) || c[k] < min || c[k] > max)
       throw Error(k + " outside " + min + "…" + max);
   }
@@ -157,7 +159,8 @@ export function processor(d, input) {
     let signal = 0;
     if (audio && t === last) signal = lastAudioSignal;
     else if (audio) {
-      const level = clamp((bands?.[c.band] || 0) * c.sensitivity);
+      const input = typeof bands === "function" ? bands(c.band) : bands?.[c.band];
+      const level = clamp((input || 0) * c.sensitivity);
       const energy = clamp((level - c.threshold) / Math.max(0.001, 1 - c.threshold));
       const accent = Math.max(0, energy - prior);
       const trigger = energy > 0 && prior === 0 && t - hit >= c.gap;

@@ -432,3 +432,19 @@ select:disabled {
   max-height: 12rem;
   overflow: auto;
 }
+
+.audio-monitor .meters > div {
+  display: grid;
+  grid-template-columns: minmax(60px, 1fr) 3fr;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  padding-block: 3px;
+}
+.audio-monitor meter { width: 100%; }
+.audio-monitor summary { cursor: pointer; }
+.audio-monitor .technical, .audio-monitor .summary {
+  margin-block: 8px;
+  line-height: 1.5;
+}
+.audio-monitor .alert, .audio-monitor .problem { color: #ef994d; }

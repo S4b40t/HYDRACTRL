@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { compatibility, shared } from "../../audioProfile.js";
 import { MAX_SPECTRAL_BANDS } from "../../spectralRanges.ts";
+import { createAudioInputs } from "./audioInput.js";
+import { normalizeCollection } from "./collection.js";
+import { createInstrument } from "./instrument.js";
+import { beginRun } from "./lifecycle.js";
+import { processor } from "./modulation.js";
 import { installSpectralAudio } from "./spectralAudio.js";
 import { SPECTRAL_FFT_SIZE, createBandMeter } from "./spectralBands.js";
 
@@ -332,4 +338,84 @@ describe("Hydra spectral adapter", () => {
     expect(audio.getBandRanges()).toBeNull();
     expect(audio.fft).toEqual([8, 9, 10]);
   });
+});
+
+test("Shared Spectrum is per renderer, locked, disconnected safely and reused by MOD", () => {
+  const { audio, source, events } = createAudio();
+  const adapter = installSpectralAudio(audio);
+  adapter.setSource(source);
+  for (let pass = 0; pass < 4; pass++) {
+    adapter.select({ profile: "Shared Spectrum" });
+    audio.setBins(9);
+    audio.clearBandRanges();
+    audio.setBandRanges([[10, 20]]);
+    expect(audio.getBandRanges()).toEqual(shared);
+    expect(audio.analysisInfo().override).toContain("Ignored");
+    audio.tick();
+    expect(audio.readBand("Low", true)).toBeCloseTo(Math.sqrt(0.002 / 0.3046));
+    expect(audio.readBand("Low")).toBeGreaterThan(0);
+    expect(audio.readBand("Total")).toBe(audio.fft[0]);
+    const run = (band) =>
+      processor({ min: 0, max: 1 }, { source: "Audio", wave: "Energy", band })(
+        0,
+        { elapsed: 1 },
+        typeof band === "string" ? audio.readBand : audio.fft,
+      ).signal;
+    expect(run("Low")).toBe(run(0));
+    expect(run("High")).toBe(0);
+    adapter.setSource(null);
+    expect(audio.readBand("Low", true)).toBe(0);
+    expect(audio.fft[0]).toBe(0);
+    adapter.setSource(source);
+    adapter.select({ profile: "Custom", ranges: [[10, 20]] });
+    expect(audio.readBand("Low")).toBe(0);
+    adapter.select({ profile: "Hydra Classic" });
+    expect(audio.getBandRanges()).toBeNull();
+  }
+  expect(events.filter((e) => e === "created")).toHaveLength(4);
+  expect(events.filter((e) => e === "disconnected")).toHaveLength(4);
+  adapter.select({ profile: "Custom", ranges: [[0, 25000]] });
+  expect(audio.analysisInfo().fault).toContain("Nyquist");
+  adapter.dispose();
+});
+test("Collection recommends without changing the persistent global preference", () => {
+  const values = new Map(),
+    storage = { getJSON: (k) => values.get(k), setJSON: (k, v) => values.set(k, v) };
+  const profile = "Shared Spectrum";
+  const expected = normalizeCollection({ version: 2, banks: [], metadata: { audio: { profile } } })
+    .metadata.audio.profile;
+  const inputs = createAudioInputs({ mediaDevices: null, storage });
+  expect(compatibility(inputs.getProfile(), expected)).toContain("mismatch");
+  expect(inputs.getProfile()).toBeNull();
+  inputs.setProfile({ profile });
+  const restart = createAudioInputs({ mediaDevices: null, storage });
+  expect(compatibility(restart.getProfile(), expected)).toBe("");
+  expect(() => restart.setProfile({ profile: "Custom", ranges: [[12, 10]] })).toThrow();
+  expect(restart.getProfile()).toEqual({ profile });
+  inputs.dispose();
+  restart.dispose();
+});
+
+test("frame reads are passive, scoped to the owning output and retired with the run", () => {
+  function setup() {
+    const { audio, source, events } = createAudio();
+    const adapter = installSpectralAudio(audio);
+    adapter.select({ profile: "Shared Spectrum" });
+    adapter.setSource(source);
+    const h = { synth: { a: audio } };
+    const api = createInstrument(h, beginRun(h), { read: () => ({ elapsed: 0 }) });
+    return { audio, events, h, api };
+  }
+  const a = setup(),
+    b = setup();
+  a.audio.tick();
+  expect(a.api.audio.level("Low")).toBeGreaterThan(0);
+  expect(b.api.audio.raw("Low")).toBe(0);
+  expect(b.api.audio.level(0)).toBe(0);
+  for (let i = 0; i < 100; i++) expect(a.api.audio.level("Low")).toBe(a.audio.fft[0]);
+  expect(a.events.filter((e) => e === "created")).toHaveLength(1);
+  beginRun(a.h);
+  expect(a.api.audio.level("Low")).toBeUndefined();
+  b.audio.tick();
+  expect(b.api.audio.raw("Low")).toBeGreaterThan(0);
 });
