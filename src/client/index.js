@@ -30,8 +30,10 @@ import { notify, notifyError } from "./core/notify.js";
 import { createPerformanceContexts } from "./core/performanceContexts.js";
 import { createPerformancePanel } from "./core/performancePanel.js";
 import { isPaletteTransition, runWithRecovery } from "./core/primaryRunner.js";
+import { validateDraft } from "./core/rebuild.js";
 import { createRenderLoop } from "./core/renderLoop.js";
 import { createSettingsWindow } from "./core/settingsWindow.js";
+import { executed, failed } from "./core/setupExecution.js";
 import { setupPanel } from "./core/setupPanel.js";
 import { openSetup } from "./core/setupStore.js";
 import { applySketchParameters, executeSketch } from "./core/sketchRunner.js";
@@ -78,6 +80,13 @@ const performanceContexts = createPerformanceContexts({
     }
     if (state) events.emit("sketch:parameters", { ...state, outputId });
   },
+});
+events.on("setup:replayed", ({ outputId, success, setup }) => {
+  const lane = performanceContexts.get(outputId);
+  if (lane.rebuilding || lane.pendingRuns) return;
+  if (success) executed(lane, setup);
+  else failed(lane, setup);
+  events.emit("setup:execution", { outputId });
 });
 const parameters = performanceContexts.parameters;
 const focusedOutput = performanceContexts.focused;
@@ -168,6 +177,7 @@ function initEditor() {
     tabs,
     events,
     mount: editorContent,
+    rebuild: window.hydractrlDesktop?.rebuildOutput ? (id) => rebuildOutput(id, editor) : null,
   });
   editor.getTabCode = (tab) =>
     tab === "setup" ? setups.read(focusedOutput()) : tabs.getTabCode(tab);
@@ -385,6 +395,63 @@ function showErrorNotification(errorMessage) {
   }, 10000);
 }
 
+async function rebuildOutput(outputId, editor) {
+  const lane = performanceContexts.get(outputId);
+  if (lane.rebuilding || lane.pendingRuns) return notifyError("Output busy");
+  const { main } = editor.getAllCode();
+  const setup = editor.getCurrentTab() === "setup" ? editor.getCode() : editor.getAllCode().setup;
+  const slot = window.slotsPanel?.getEditorSlot();
+  const draft = structuredClone({
+    outputId,
+    slot,
+    presetId: lane.presetId,
+    sketch: {
+      setup,
+      main,
+      metadata: snapshot(collection().data, slot, outputId),
+      parameterRun: nextParameterRun(),
+    },
+    live: capture(lane.definitions, lane.parameters.snapshot()),
+    audio: { choice: audioInputs.getChoice(), gainDb: audioInputs.getGain() },
+  });
+  lane.rebuilding = true;
+  events.emit("setup:execution", { outputId, rebuilding: true });
+  try {
+    const valid = validateDraft(draft, outputId);
+    if (valid !== true) throw Error("Preflight: " + valid);
+    const result = await window.hydractrlDesktop.rebuildOutput(draft);
+    if (result.cancelled) return;
+    if (!result.success) {
+      failed(lane, setup, result.rendererUnavailable);
+      notifyError("Output " + outputId.toUpperCase() + " · " + result.message);
+      return;
+    }
+    lane.running = { ...draft.sketch, privateGeneration: result.generation };
+    lane.slot = draft.slot;
+    if (result.bandRanges !== undefined) lane.running.bandRanges = result.bandRanges;
+    lane.definitions = result.parameters ?? [];
+    const { values, customHues, warnings } = result.restored;
+    lane.parameters.activate(
+      draft.sketch.parameterRun,
+      draft.slot,
+      lane.definitions,
+      values,
+      result.catalog,
+      customHues,
+    );
+    executed(lane, setup);
+    events.emit("sketch:run", { ...lane.running, outputId });
+    if (warnings.length) notifyError(warnings.join(", "));
+    else notify("Output " + outputId.toUpperCase() + " rebuilt · frame rendered");
+  } catch (error) {
+    failed(lane, setup);
+    notifyError("Output " + outputId.toUpperCase() + " · " + error.message);
+  } finally {
+    lane.rebuilding = false;
+    events.emit("setup:execution", { outputId, rebuilding: false, failed: lane.lostRenderer });
+  }
+}
+
 // Run hydra code with setup support
 async function runCode(
   editor,
@@ -417,6 +484,7 @@ async function runCode(
     const isMain = hydra === window.mainHydra;
     const outputId = isMain ? focusedOutput() : "a";
     const lane = performanceContexts.get(outputId);
+    if (isMain && lane.rebuilding) throw Error("Output is rebuilding");
     const runningSketch = lane.running;
     const sameSketch = runningSketch?.setup === setupCode && runningSketch?.main === mainCode;
     const sketch =
@@ -443,12 +511,18 @@ async function runCode(
 
     // Capture the code and slot before queuing, since a later recall may edit
     // the editor while this sketch is awaiting media or a desktop response.
+    lane.pendingRuns = (lane.pendingRuns ?? 0) + 1;
     const run = lane.runs.then(async () => {
       lane.colorRun = true;
       events.emit("sketch:starting", { outputId });
       try {
         await runLane();
+      } catch (error) {
+        failed(lane, sketch.setup);
+        events.emit("setup:execution", { outputId });
+        throw error;
       } finally {
+        lane.pendingRuns--;
         lane.colorRun = false;
         colorControls?.refresh();
       }
@@ -465,6 +539,7 @@ async function runCode(
             : await runWithRecovery(hydra, sketch, lane.running);
       if (!result.success) throw new Error(result.message);
 
+      executed(lane, sketch.setup);
       lane.running = { ...sketch };
       if (outputId === "a") {
         try {
@@ -888,8 +963,10 @@ async function init() {
           initialLane.running.setup === setups.lastA));
     if (resumeA) {
       const result = await runWithRecovery(hydra, initialLane.running, null);
-      if (result.success) applySketchParameters(hydra, initialLane.parameters.snapshot(), true);
-      else await runCode(editor, hydra, undefined, true, undefined, setups.lastA);
+      if (result.success) {
+        executed(initialLane, initialLane.running.setup);
+        applySketchParameters(hydra, initialLane.parameters.snapshot(), true);
+      } else await runCode(editor, hydra, undefined, true, undefined, setups.lastA);
       if (initialLane.editor || !dualEnabled)
         editor._editor.restorePerformance(initialLane.editor ?? { main: initialLane.running.main });
       window.nanoX = initialLane.xy.nanoX;

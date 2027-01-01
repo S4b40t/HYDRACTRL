@@ -1380,6 +1380,7 @@ html {
   align-items: center;
 }
 .setup-tools strong { flex: 1; }
+.setup-execution { opacity: .82; white-space: nowrap; }
 .setup-tools button { font-size: inherit; padding: 3px 6px; cursor: pointer; }
 dialog.setup-tools[open] { max-width: 390px; padding: 18px; flex-direction: column; }
 dialog.setup-tools::backdrop { background: #0009; }

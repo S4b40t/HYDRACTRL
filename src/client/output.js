@@ -28,6 +28,8 @@ import {
   normalizeSlotsState,
   runningSnapshot,
 } from "./core/editorSnapshot.js";
+import { retireRenderer } from "./core/lifecycle.js";
+import { executeCold, validateDraft } from "./core/rebuild.js";
 import "./core/specimen.js";
 import { instrumentFor } from "./core/instrument.js";
 import { installLinkClient } from "./core/linkClient.js";
@@ -112,6 +114,7 @@ async function init() {
     if (events.signal.aborted) return;
     events.abort();
     renderLoop?.stop();
+    retireRenderer(hydra);
     socket?.dispose();
     codeOverlay?.dispose();
     audioInputs.dispose();
@@ -177,7 +180,10 @@ async function init() {
       });
       if (!result.success) throw new Error(result.message);
       clearStatus();
-      window.hydractrlOutput = { hydra, renderTicks: () => renderTicks };
+      window.hydractrlOutput = {
+        hydra,
+        renderTicks: () => renderTicks,
+      };
       return;
     }
     if (primary) await installLinkClient(window)?.ready;
@@ -234,6 +240,12 @@ async function init() {
       }
       const result = await runner.runSketch(sketch, { runId });
       if (result.skipped) return result;
+      if (primary && sketch.parameterRun)
+        socket?.send({
+          type: "executed",
+          parameterRun: sketch.parameterRun,
+          success: result.success,
+        });
       if (result.success) {
         showRunning(sketch);
         applySketchParameters(hydra, parameterState, true);
@@ -265,8 +277,10 @@ async function init() {
       } catch (error) {
         result = { success: false, message: error?.message || String(error) };
       }
-      if (result.success) showRunning(sketch);
-      else console.error("[output] sketch failed:", result.message);
+      if (result.success) {
+        showRunning(sketch);
+        if (generation && sketch.parameterRun) privateRun = sketch.parameterRun;
+      } else console.error("[output] sketch failed:", result.message);
       const reply = { type: "result", id: message.id, success: result.success };
       if (!result.success) reply.message = result.message;
       if (result.bandRanges !== undefined) reply.bandRanges = result.bandRanges;
@@ -282,15 +296,82 @@ async function init() {
       if (events.signal.aborted) return;
     }
 
+    const generation = primary && options.get("rebuild");
+    let phase = generation ? "armed" : "normal";
+    let privateRun = null;
+    let ready;
+    const connected = new Promise((resolve) => {
+      ready = resolve;
+    });
+    function cancelRebuild() {
+      if (!generation || phase === "live") return;
+      phase = "failed";
+      ready();
+      renderLoop.stop();
+      retireRenderer(hydra);
+    }
+    async function rebuild(draft) {
+      if (
+        !generation ||
+        draft.generation !== generation ||
+        phase !== "armed" ||
+        validateDraft(draft, outputId) !== true
+      )
+        throw Error("Invalid replacement generation");
+      phase = "executing";
+      await connected;
+      if (phase !== "executing") throw Error("Disconnected");
+      renderLoop.stop();
+      const { audio, sketch } = draft;
+      if (audio.gainDb !== undefined) audioInputs.setGain(audio.gainDb);
+      await audioInputs.choose(audio.choice);
+      if (phase !== "executing") throw Error("Cancelled");
+      const result = await executeCold(hydra, draft, () => phase !== "executing");
+      if (phase !== "executing") throw Error("Cancelled");
+      if (!result.success) {
+        cancelRebuild();
+        return { ...result, generation };
+      }
+      privateRun = sketch.parameterRun;
+      phase = "live";
+      primaryRunner.acceptCold(sketch);
+      showRunning(sketch);
+      socket.send({ type: "hello", role: "output", primary: true, cold: privateRun });
+      renderLoop.start();
+      return { ...result, generation, audioListening: audioInputs.getState().listening };
+    }
     socket = createReconnectingSocket({
       url: buildOutputSocketUrl(window.location, outputSocketPath(outputId)),
       onOpen: (link) => {
         link.send(
-          primary ? { type: "hello", role: "output", primary } : { type: "hello", role: "output" },
+          primary
+            ? {
+                type: "hello",
+                role: "output",
+                primary,
+                ...(generation ? { cold: privateRun ?? "armed" } : {}),
+              }
+            : { type: "hello", role: "output" },
         );
         if (!hasRunSketch) setStatus("connected, waiting for a sketch");
       },
       onMessage: (message) => {
+        if (generation && message.type === "cold-ready" && message.cold === "armed") ready();
+        if (generation && message.type === "sketch") return;
+        if (
+          generation &&
+          phase !== "live" &&
+          ["audio", "parameters", "run"].includes(message.type)
+        ) {
+          if (message.type === "run")
+            socket.send({
+              type: "result",
+              id: message.id,
+              success: false,
+              message: "Rebuild required or in progress",
+            });
+          return;
+        }
         if (message.type === "sketch") {
           queueRun(() => run(message, message.runId));
         } else if (message.type === "run" && primaryRunner) {
@@ -317,12 +398,21 @@ async function init() {
         }
       },
       onClose: () => {
+        if (phase === "executing") cancelRebuild();
         if (!hasRunSketch) setStatus("waiting for HYDRACTRL");
       },
       log: (line) => console.warn(`[output] ${line}`),
     });
 
     window.hydractrlOutput = {
+      validateDraft: (draft) => primary && socket.isOpen() && validateDraft(draft, outputId),
+      shutdown: (id) => {
+        if (!primary || id !== outputId) return false;
+        dispose();
+        return true;
+      },
+      rebuild,
+      cancelRebuild,
       hydra,
       socket,
       run,

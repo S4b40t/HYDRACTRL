@@ -8,6 +8,10 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.10] - 2026-12-29
+
+The desktop Setup toolbar adds [Rebuild & Run](docs/REBUILD_AND_RUN.md) and independent Setup execution indicators. Rebuilding interrupts the selected sender and clears its feedback history. Ordinary Run retains strict GLSL conflict checks.
+
 ## [1.2.2-portable.biotech.9] - 2026-12-29
 
 MOD Spring Impulse uses shaped onset strength independently of smoothing. Audio Hit drives Spring Target and Follower for 50 ms. Follower Attack and Release display milliseconds to 95% convergence without changing stored time constants. See [Dynamics consistency](docs/DYNAMICS_CONSISTENCY.md).

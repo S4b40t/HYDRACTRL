@@ -65,10 +65,12 @@ export function createReconnectingSocket({
     }
     socket = next;
     next.onopen = () => {
+      if (socket !== next || disposed) return;
       attempt = 0;
       if (onOpen) onOpen(api);
     };
     next.onmessage = (event) => {
+      if (socket !== next || disposed) return;
       const message = parseSocketMessage(event.data);
       if (message && onMessage) onMessage(message, api);
     };
@@ -76,7 +78,8 @@ export function createReconnectingSocket({
       // The browser follows every error with a close event; reconnect happens there.
     };
     next.onclose = () => {
-      if (socket === next) socket = null;
+      if (socket !== next) return;
+      socket = null;
       if (disposed) return;
       if (onClose) onClose(api);
       scheduleReconnect();

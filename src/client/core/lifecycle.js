@@ -1,8 +1,22 @@
 const active = new WeakMap(),
   shaders = new WeakMap(),
   queues = new WeakMap();
+const retired = new WeakSet();
+export function retireRenderer(h) {
+  if (!h || retired.has(h)) return;
+  retired.add(h);
+  active.get(h)?.dispose();
+  for (const source of h.s ?? []) {
+    source.src?.srcObject?.getTracks?.().forEach((track) => track.stop());
+    source.src?.pause?.();
+    source.clear?.();
+  }
+}
 export function serialize(h, task) {
-  const next = (queues.get(h) ?? Promise.resolve()).then(task);
+  const next = (queues.get(h) ?? Promise.resolve()).then(() => {
+    if (retired.has(h)) throw Error("Renderer retired");
+    return task();
+  });
   queues.set(
     h,
     next.catch(() => {}),
@@ -74,6 +88,7 @@ export function resetOutputs(h) {
     }
 }
 export function beginRun(h) {
+  if (retired.has(h)) throw Error("Renderer retired");
   active.get(h)?.dispose();
   const cleanups = new Set();
   let live = true;

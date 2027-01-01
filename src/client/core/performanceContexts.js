@@ -41,6 +41,11 @@ export function createPerformanceContexts({ storage, mappings, onParameters, onP
 
   function save(lane) {
     const { id, editor, navigation, xy, running, definitions, slot } = lane;
+    // A private cold run is session-only. Preserve the last persisted runtime
+    // if a later focus change saves navigation or editor state.
+    const previous = running?.privateGeneration
+      ? (storage.getJSON(`hydractrl-performance-${id}`) ?? {})
+      : null;
     storage.setJSON(`hydractrl-performance-${id}`, {
       editor,
       navigation,
@@ -59,6 +64,14 @@ export function createPerformanceContexts({ storage, mappings, onParameters, onP
             ),
         ),
       catalog: lane.parameters.getCatalog(),
+      ...(previous
+        ? Object.fromEntries(
+            ["running", "definitions", "slot", "customHues", "values", "catalog"].map((key) => [
+              key,
+              previous[key],
+            ]),
+          )
+        : {}),
     });
   }
 

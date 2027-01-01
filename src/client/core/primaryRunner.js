@@ -117,5 +117,12 @@ export function createPrimaryRunner({
     });
   }
 
-  return { runSketch, run, getLastGood: () => lastGood };
+  return {
+    runSketch,
+    run,
+    acceptCold(sketch) {
+      lastGood = sketch;
+    },
+    getLastGood: () => lastGood,
+  };
 }
