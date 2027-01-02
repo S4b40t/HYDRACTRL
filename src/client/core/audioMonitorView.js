@@ -1,5 +1,5 @@
 import { INPUT_GAIN_MAX, INPUT_GAIN_MIN } from "../../audioGain.js";
-import { compatibility, names, profiles, shared } from "../../audioProfile.js";
+import { compatibility, defaultDb, names, profiles, shared } from "../../audioProfile.js";
 import { defaults, settings } from "../../calibration.js";
 import { collection } from "./collection.js";
 import { SYSTEM_AUDIO } from "./systemAudio.js";
@@ -14,6 +14,7 @@ export function createAudioMonitorView(section, audioInputs) {
   const panel = doc.createElement("div");
   panel.className = "audio-monitor";
   panel.innerHTML = `
+    <strong>Input</strong><p class="audio-monitor-source"></p><div class="audio-monitor-levels"></div>
     <div class="audio-monitor-gain">
       <label>Input Gain · post-compensation trim
         <input type="range" min="${INPUT_GAIN_MIN}" max="${INPUT_GAIN_MAX}" step="1">
@@ -22,11 +23,12 @@ export function createAudioMonitorView(section, audioInputs) {
       <button type="button">Reset</button>
     </div>
     <div>
+    <strong>Calibration</strong><br>
     <label><input class="auto" type="checkbox"> Auto gain</label>
     <button type="button" class="hold">Hold</button>
     <button type="button" class="restart">Reset correction</button>
     <div class="gainInfo"></div>
-    <details><summary>Advanced gain settings</summary>
+    <details><summary>Advanced gain settings</summary><div class="calibrationDetails"></div>
     <form class="advanced">
     ${Object.entries(settings)
       .map(
@@ -37,22 +39,30 @@ export function createAudioMonitorView(section, audioInputs) {
     <button>Apply settings</button>
     <button type="button" class="defaults">Restore defaults</button>
     <div role="alert" class="invalid"></div></form></details>
+    </div><div><strong>Spectral analysis</strong><br>
     <label>Analyzer <select class="profiles"><option value="">Hydra Classic · allow Sketch overrides</option>
     ${profiles.map((p) => "<option>" + p + "</option>").join("")}</select></label>
     <input class="ranges" aria-label="Custom ranges in Hz as JSON pairs" style="width:100%" hidden>
-    <button type="button" class="apply">Apply</button>
+    <label class="method" hidden>Conditioning <select><option value="legacy">Hydra legacy</option><option value="fixedDb">Fixed dB</option></select></label>
+ <div class="bounds" hidden>
+ <strong>Analysis &amp; conditioning · Fixed dB</strong><br>
+ <label>Floor dBFS <input class="floor" type="number" min="-120" max="12" step="any"></label>
+ <label>Ceiling dBFS <input class="ceiling" type="number" min="-120" max="12" step="any"></label>
+ <button type="button" class="restore">Restore Defaults</button>
+ </div>
+ <button type="button" class="apply">Apply</button>
     <button type="button" class="recommended" hidden>Apply Collection profile</button>
     <div class="problem" role="alert"></div>
     <div class="summary"></div>
     </div>
-    <p class="audio-monitor-source"></p>
+
     <div class="meters"></div>
-    <details><summary>Analysis &amp; conditioning</summary>
+    <details><summary>Diagnostics</summary>
     <div class="technical" style="white-space:pre-wrap;max-height:12em;overflow:auto"></div>
     <div class="audio-monitor-readings">
       <div>
         <strong>Raw input</strong>
-        <div class="audio-monitor-levels"></div>
+
         <canvas width="400" height="100" role="img" aria-label="Raw spectrum from 40 Hz to 16 kHz"></canvas>
         <div class="audio-monitor-frequency"><span>40 Hz</span><span>800 Hz</span><span>16 kHz</span></div>
       </div>
@@ -94,14 +104,20 @@ export function createAudioMonitorView(section, audioInputs) {
     find("gainInfo").textContent = [
       s.mode,
       s.fresh ? s.state : "missing",
-      s.input.choice?.label || s.input.choice?.deviceId || "System default",
-      "Raw Total " + labelDb(s.raw ? 20 * Math.log10(s.raw[3] || 1e-12) : null),
-      "P" + s.percentile + " " + labelDb(s.p95),
-      "Target " + labelDb(s.target),
+
       "Correction " + s.correctionDb.toFixed(2) + " dB",
-      "Trim " + s.trimDb + " dB",
+
       "Effective " + s.effectiveDb.toFixed(2) + " dB",
     ].join(" · ");
+    find("calibrationDetails").textContent =
+      "Raw Total " +
+      labelDb(s.raw ? 20 * Math.log10(s.raw[3] || 1e-12) : null) +
+      " · P" +
+      s.percentile +
+      " " +
+      labelDb(s.p95) +
+      " · Target " +
+      labelDb(s.target);
   }
   fill();
   display();
@@ -140,8 +156,24 @@ export function createAudioMonitorView(section, audioInputs) {
   const initial = audioInputs.getProfile();
   picker.value = initial?.profile ?? "";
   custom.value = JSON.stringify(initial?.ranges ?? shared);
+  const method = find("method").querySelector("select");
+  method.value = initial?.normalization ?? "legacy";
+  function fillDb(db) {
+    find("floor").value = db.floorDb;
+    find("ceiling").value = db.ceilingDb;
+  }
+  fillDb(audioInputs.getBounds());
+  const fixed = (profile) =>
+    profile === profiles[1] || (profile === profiles[2] && method.value === "fixedDb");
   const update = () => {
+    find("method").hidden = picker.value !== profiles[2];
+    find("bounds").hidden = !fixed(picker.value);
     custom.hidden = picker.value !== "Custom";
+  };
+  method.onchange = update;
+  find("restore").onclick = () => {
+    fillDb(defaultDb);
+    apply(picker.value);
   };
   update();
   const expected = () => collection().data.metadata?.audio?.profile;
@@ -149,7 +181,17 @@ export function createAudioMonitorView(section, audioInputs) {
     try {
       audioInputs.setProfile(
         profile
-          ? { profile, ranges: profile === "Custom" ? JSON.parse(custom.value) : undefined }
+          ? {
+              profile,
+              ...(fixed(profile)
+                ? {
+                    normalization: "fixedDb",
+                    floorDb: find("floor").valueAsNumber,
+                    ceilingDb: find("ceiling").valueAsNumber,
+                  }
+                : {}),
+              ranges: profile === "Custom" ? JSON.parse(custom.value) : undefined,
+            }
           : null,
       );
       picker.value = profile;
@@ -220,7 +262,7 @@ export function createAudioMonitorView(section, audioInputs) {
     if (!meters.hidden)
       names.forEach((name, i) => {
         const row = meters.children[i],
-          level = signal?.fft?.[i] ?? 0;
+          level = signal ? (info.levels?.[i] ?? 0) : 0;
         row.firstChild.value = level;
         row.lastChild.textContent =
           name +
@@ -245,7 +287,16 @@ export function createAudioMonitorView(section, audioInputs) {
             " dB · effective " +
             info.effectiveDb.toFixed(2) +
             " dB",
-          "Band RMS post-gain · smoothing / cutoff / scale",
+          info.normalization === "fixedDb"
+            ? "Fixed dB · " +
+              info.floorDb +
+              " to " +
+              info.ceilingDb +
+              " dBFS · " +
+              info.state +
+              " · frame " +
+              info.frame
+            : "Legacy · smoothing / cutoff / scale",
           ...(info.settings ?? []).map(
             (s, i) =>
               i +

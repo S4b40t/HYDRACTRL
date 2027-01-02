@@ -8,6 +8,11 @@ version and the desktop app share one version number; see
 
 ## [Unreleased]
 
+## [1.2.2-portable.biotech.15] - 2027-01-02
+
+- Normalize Shared Spectrum from measured post-gain RMS with editable dBFS bounds, add renderer diagnostics and optional fixed dB for Custom, and group Audio controls.
+- Add Playing to Audio MOD with hysteresis and adjustable presence time.
+
 ## [1.2.2-portable.biotech.14] - 2027-01-02
 
 - Separate live MOD Amount and saved Depth, add pickup indicators and MIDI Learn, and carry referenced Biotech definitions across Banks.

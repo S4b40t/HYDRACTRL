@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { compatibility, shared } from "../../audioProfile.js";
+import { compatibility, defaultDb, shared } from "../../audioProfile.js";
 import { MAX_SPECTRAL_BANDS } from "../../spectralRanges.ts";
 import { createAudioInputs } from "./audioInput.js";
 import { normalizeCollection } from "./collection.js";
@@ -7,7 +7,7 @@ import { createInstrument } from "./instrument.js";
 import { beginRun } from "./lifecycle.js";
 import { processor } from "./modulation.js";
 import { installSpectralAudio } from "./spectralAudio.js";
-import { SPECTRAL_FFT_SIZE, createBandMeter } from "./spectralBands.js";
+import { SPECTRAL_FFT_SIZE, createBandMeter, normalizeRms } from "./spectralBands.js";
 
 const SAMPLE_RATE = 48000;
 const OVERLAPS = [
@@ -418,4 +418,98 @@ test("frame reads are passive, scoped to the owning output and retired with the 
   expect(a.api.audio.level("Low")).toBeUndefined();
   b.audio.tick();
   expect(b.api.audio.raw("Low")).toBeGreaterThan(0);
+});
+
+test("fixed dB transfer and field regression through MOD", () => {
+  for (const [db, y] of [
+    [-60, 0],
+    [-54, 0],
+    [-48, 1 / 7],
+    [-42, 2 / 7],
+    [-36, 3 / 7],
+    [-33, 0.5],
+    [-30, 4 / 7],
+    [-24, 5 / 7],
+    [-18, 6 / 7],
+    [-12, 1],
+    [-6, 1],
+  ])
+    expect(normalizeRms(10 ** (db / 20), defaultDb)).toBeCloseTo(y, 8);
+  for (const x of [0, -1, 1e-30, null, undefined, Number.NaN, Number.POSITIVE_INFINITY])
+    expect(normalizeRms(x, defaultDb)).toBe(0);
+  const levels = [0.0101, 0.00508, 0.00112, 0.01153].map((x) => normalizeRms(x, defaultDb));
+  expect(levels[0]).toBeCloseTo(0.33539, 4);
+  expect(levels[1]).toBeGreaterThan(0);
+  expect(levels[2]).toBe(0);
+  expect(levels[3]).toBeGreaterThan(levels[0]);
+  for (const wave of ["Energy", "Accent", "Hit", "Playing", "Deviation"]) {
+    const result = processor(
+      { min: 0, max: 1 },
+      { source: "Audio", wave, threshold: 0, amount: 0.8, policy: "Clamp" },
+    )(0, { elapsed: 1 }, levels);
+    expect(result.signal).toBeGreaterThan(0);
+    if (wave === "Energy") expect(result.delta).toBeCloseTo(0.8 * levels[0]);
+  }
+});
+test("fixed dB has no memory and ignores legacy controls", () => {
+  const { audio, source } = createAudio();
+  const adapter = installSpectralAudio(audio);
+  adapter.setSource(source);
+  let db = -50;
+  audio.context.createAnalyser = () => ({
+    getFloatFrequencyData(data) {
+      data.fill(Number.NEGATIVE_INFINITY);
+      data[6] = db;
+    },
+  });
+  for (const config of [
+    { profile: "Shared Spectrum" },
+    { profile: "Custom", ranges: shared, normalization: "fixedDb" },
+  ]) {
+    adapter.select(config);
+    audio.setCutoff(99);
+    audio.setScale(100);
+    audio.setSmooth(0.99);
+    audio.tick();
+    const info = audio.analysisInfo();
+    expect(info.override).toContain("setSmooth");
+    expect(info.levels[0]).toBeCloseTo(normalizeRms(info.rms[0], defaultDb));
+    expect(info.levels[0]).toBeGreaterThan(0);
+    info.levels.fill(0);
+    expect(audio.readBand(0)).toBeGreaterThan(0);
+    db = Number.NEGATIVE_INFINITY;
+    audio.tick();
+    expect(audio.fft[0]).toBe(0);
+    expect(audio.analysisInfo().state).toBe("silence");
+    db = -50;
+  }
+  adapter.select({ profile: "Custom", ranges: shared });
+  audio.tick();
+  expect(audio.fft[0]).toBe(0);
+  adapter.select(null);
+  expect(audio.cutoff).toBe(2);
+});
+test("host dB preferences validate atomically and persist", () => {
+  const data = new Map(),
+    storage = { getJSON: (k) => data.get(k), setJSON: (k, v) => data.set(k, v) };
+  const host = createAudioInputs({ storage, mediaDevices: null });
+  const next = { profile: "Shared Spectrum", floorDb: -60, ceilingDb: -6 };
+  host.setProfile(next);
+  for (const [floorDb, ceilingDb] of [
+    [-6, -6],
+    [0, -1],
+    [-121, 0],
+    [Number.NaN, 0],
+    [-54, Number.POSITIVE_INFINITY],
+    [-54, undefined],
+    [-54, 13],
+  ])
+    expect(() => host.setProfile({ ...next, floorDb, ceilingDb })).toThrow();
+  expect(host.getProfile()).toEqual(next);
+  const restored = createAudioInputs({ storage, mediaDevices: null });
+  expect(restored.getProfile()).toEqual(next);
+  restored.setProfile(null);
+  expect(restored.getBounds()).toEqual({ floorDb: -60, ceilingDb: -6 });
+  restored.dispose();
+  host.dispose();
 });

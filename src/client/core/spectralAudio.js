@@ -1,8 +1,9 @@
-import { names, profiles, shared } from "../../audioProfile.js";
+import { defaultDb, names, profileConfig, profiles, shared } from "../../audioProfile.js";
 import { copyBandRanges } from "../../spectralRanges.ts";
 import {
   SPECTRAL_FFT_SIZE,
   createBandMeter,
+  normalizeRms,
   sameBandRanges,
   updateBandControls,
 } from "./spectralBands.js";
@@ -23,7 +24,12 @@ export function installSpectralAudio(audio) {
   let config = null,
     fault = "",
     override = "";
+  let fixed = null,
+    frame = 0,
+    measuredAt = null;
+  const available = () => Boolean(source && audio.context?.state === "running" && !fault);
   function reset() {
+    measuredAt = null;
     for (const a of [audio.fft, audio.bins, audio.prevBins, meter?.rms]) a?.fill(0);
   }
   function blocked(method) {
@@ -43,7 +49,28 @@ export function installSpectralAudio(audio) {
     override,
     rate: audio.context?.sampleRate,
     size: ranges ? SPECTRAL_FFT_SIZE : audio.meyda?.bufferSize,
-    settings: audio.settings.map(({ smooth, cutoff, scale }) => ({ smooth, cutoff, scale })),
+    available: available(),
+    frame,
+    measuredAt,
+    normalization: fixed ? "fixedDb" : "legacy",
+    ...(fixed ?? {}),
+    names: config?.profile === profiles[1] ? [...names] : null,
+    ranges: audio.getBandRanges(),
+    levels: Array.from(audio.fft, (_, i) => audio.readBand(i)),
+    state: !available()
+      ? "unavailable"
+      : !ranges
+        ? "classic"
+        : measuredAt === null
+          ? "waiting"
+          : meter.rms.some((v) => !Number.isFinite(v) || v < 0)
+            ? "invalid"
+            : meter.rms.some((v) => v > 0)
+              ? "measured"
+              : "silence",
+    settings: fixed
+      ? []
+      : audio.settings.map(({ smooth, cutoff, scale }) => ({ smooth, cutoff, scale })),
     rms: meter ? Array.from(meter.rms) : null,
   });
   audio.readBand = (key, raw = false) => {
@@ -116,7 +143,14 @@ export function installSpectralAudio(audio) {
     if (!config) next === null ? clear() : configure(next);
   };
   function select(next) {
-    config = next;
+    config = profileConfig(next);
+    fixed =
+      config?.profile === profiles[1] || config?.normalization === "fixedDb"
+        ? {
+            floorDb: config.floorDb ?? defaultDb.floorDb,
+            ceilingDb: config.ceilingDb ?? defaultDb.ceilingDb,
+          }
+        : null;
     fault = override = "";
     clear();
     reset();
@@ -146,6 +180,7 @@ export function installSpectralAudio(audio) {
   ]) {
     const set = audio[method].bind(audio);
     audio[method] = (value) => {
+      if (fixed && blocked(method)) return;
       set(value);
       for (const settings of legacy?.settings ?? []) settings[key] = value;
     };
@@ -186,13 +221,20 @@ export function installSpectralAudio(audio) {
         }
         analyser.getFloatFrequencyData(meter.decibels);
         levels = meter.measure();
+        frame++;
+        measuredAt = performance.now();
       } catch (error) {
         fault = error.message;
         reset();
       }
     }
     if (!levels && config) reset();
-    updateBandControls(audio, levels);
+    if (fixed) {
+      for (let i = 0; i < meter.rms.length; i++) {
+        audio.bins[i] = meter.rms[i];
+        audio.fft[i] = normalizeRms(meter.rms[i], fixed);
+      }
+    } else updateBandControls(audio, levels);
     if (audio.isDrawing) audio.draw();
     return true;
   };

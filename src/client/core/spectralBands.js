@@ -71,3 +71,9 @@ export function updateBandControls(audio, levels) {
     audio.fft[i] = Math.max(0, Math.min(1, (audio.bins[i] - floor) / span));
   }
 }
+
+/** Bounds are validated once when the host selects a profile. */
+export function normalizeRms(rms, { floorDb, ceilingDb }) {
+  if (!Number.isFinite(rms) || rms <= 0) return 0;
+  return Math.max(0, Math.min(1, (20 * Math.log10(rms) - floorDb) / (ceilingDb - floorDb)));
+}

@@ -14,7 +14,7 @@
  */
 
 import { inputGainAmplitude, normalizeInputGain } from "../../audioGain.js";
-import { profileConfig, shared } from "../../audioProfile.js";
+import { defaultDb, profileConfig, shared, validateDb } from "../../audioProfile.js";
 import { createCalibration, validCalibration } from "../../calibration.js";
 import { createAudioMonitor } from "./audioMonitor.js";
 import { installSpectralAudio } from "./spectralAudio.js";
@@ -465,6 +465,15 @@ export function createAudioInputs(options = {}) {
     console.warn(error);
   }
   let disposed = false;
+  const dbKey = PROFILE_KEY + "-db";
+  let bounds = defaultDb;
+  try {
+    bounds = validateDb(
+      config?.floorDb !== undefined ? config : (storage?.getJSON?.(dbKey) ?? defaultDb),
+    );
+  } catch (error) {
+    console.warn(error);
+  }
   let defaultOutput;
   let deviceRevision = 0;
 
@@ -490,7 +499,12 @@ export function createAudioInputs(options = {}) {
     const listener = createListener(mediaDevices, announce, captureLoopback, gainDb);
     const hydra = listener.attach(create, choice);
     if (calibration?.correctionDb) listener.setGain(gainDb, calibration.correctionDb);
-    if (hydra?.synth?.a) hydra.synth.a.gainSnapshot = () => diagnostic(listener);
+    const audio = hydra?.synth?.a;
+    if (audio) {
+      audio.gainSnapshot = () => diagnostic(listener);
+      const analysis = audio.analysisInfo;
+      if (analysis) audio.analysisInfo = () => ({ ...analysis(), gain: diagnostic(listener) });
+    }
     if (learner && !listeners.length) timer = (options.schedule ?? setInterval)(tick, 50);
     if (config) listener.select(config);
     listeners.push({ hydra, listener });
@@ -596,11 +610,16 @@ export function createAudioInputs(options = {}) {
       }
       if (!sameAudioInput(input, choice) || Object.hasOwn(message, "choice")) await choose(input);
     },
+    getBounds: () => ({ ...bounds }),
     getProfile: () => structuredClone(config),
     setProfile(value, persist = true) {
       const next = profileConfig(value);
       if (JSON.stringify(next) === JSON.stringify(config)) return;
       config = next;
+      if (next?.floorDb !== undefined) {
+        bounds = validateDb(next);
+        if (persist) storage?.setJSON?.(dbKey, bounds);
+      }
       if (learner) publish();
       if (persist) storage?.setJSON?.(PROFILE_KEY, config);
       for (const { listener } of listeners) listener.select(config);

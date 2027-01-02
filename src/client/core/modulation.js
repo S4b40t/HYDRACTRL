@@ -133,7 +133,7 @@ export function processor(d, input) {
   let mean = 0,
     prior = 0,
     present = false,
-    lastPresent = -Infinity,
+    lastPresent = Number.NEGATIVE_INFINITY,
     lastAudioSignal = 0,
     last = Number.NEGATIVE_INFINITY,
     hit = Number.NEGATIVE_INFINITY,
@@ -172,9 +172,9 @@ export function processor(d, input) {
       if (c.wave === "Playing") {
         // A brief gap bridges notes. Only actual above-gate samples renew it.
         // The lower release threshold applies during a note, never during a gap.
-        if (t < last) {
+        if (t < last || t - last > Math.max(0.25, c.presenceTime)) {
           present = false;
-          lastPresent = -Infinity;
+          lastPresent = Number.NEGATIVE_INFINITY;
         }
         const gate = present ? c.threshold * 0.75 : c.threshold;
         present = Number.isFinite(input) && level > gate;

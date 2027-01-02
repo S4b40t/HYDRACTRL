@@ -87,3 +87,20 @@ test("Playing respects named bands, time, REACT and bypass", () => {
   expect(compatible("Playing", "Free")).toBe(false);
   expect(() => processor(d, { ...config, presenceTime: -1 })).toThrow("presenceTime");
 });
+
+test("Playing handles zero gate, gaps, repeated reads and bypass across dynamics", () => {
+  for (const dynamics of ["Direct", "Spring", "Follower"]) {
+    const config = { source: "Audio", wave: "Playing", threshold: 0, dynamics, presenceTime: 0 };
+    const p = processor(d, config);
+    expect(p(0, clock(0), [0]).signal).toBe(0);
+    expect(p(0, clock(0.1), [1e-7]).signal).toBe(1);
+    expect(p(0, clock(0.1), [0]).signal).toBe(1);
+    expect(p(0, clock(0.2), [1], 1, 1, true).delta).toBe(0);
+    expect(p(0, clock(0.3), [1]).signal).toBe(1);
+    expect(p(0, clock(0.4), null).signal).toBe(0);
+    expect(() => processor(d, { ...config, presenceTime: 11 })).toThrow();
+  }
+  const p = processor(d, { source: "Audio", wave: "Playing", threshold: 0.5 });
+  for (let i = 0; i < 100; i++) expect(p(0, clock(i / 60), [i ? 0.45 : 0.6]).signal).toBe(1);
+  expect(p(0, clock(30), [0.45]).signal).toBe(0);
+});

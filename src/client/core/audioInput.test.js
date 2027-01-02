@@ -547,7 +547,7 @@ test("one raw clock across listeners, independent of focus, profiles, A/B order 
   const correction = audio.gainSnapshot().correctionDb;
   expect(correction).toBeCloseTo(1.5);
   controller.toggleHold();
-  controller.setProfile({ profile: "Shared Spectrum" });
+  controller.setProfile({ profile: "Shared Spectrum", floorDb: -63, ceilingDb: -9 });
   controller.setGain(-5);
   run(50);
   const held = audio.gainSnapshot();
@@ -556,6 +556,7 @@ test("one raw clock across listeners, independent of focus, profiles, A/B order 
   expect(main.gain.gain.value).toBeCloseTo(held.adjusted[0] / held.raw[0]);
   const message = () => ({
     choice: controller.getChoice(),
+    analyzer: controller.getProfile(),
     gainDb: controller.getGain(),
     calibration: controller.getCalibration(),
   });
@@ -578,6 +579,7 @@ test("one raw clock across listeners, independent of focus, profiles, A/B order 
       const { h, gain } = attach(manager);
       await settle();
       await manager.follow(draft);
+      expect(manager.getProfile()).toEqual(draft.analyzer);
       await manager.follow({
         ...draft,
         gainDb: 20,

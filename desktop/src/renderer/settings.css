@@ -448,3 +448,10 @@ select:disabled {
   line-height: 1.5;
 }
 .audio-monitor .alert, .audio-monitor .problem { color: #ef994d; }
+
+.audio-monitor { grid-template-columns: minmax(0, 1fr); overflow-wrap:anywhere; }
+.audio-monitor .bounds, .audio-monitor details { margin-block: 8px; }
+.audio-monitor strong {display:inline-block; margin-bottom:4px;}
+.audio-monitor .bounds label { display:inline-flex; align-items:center; gap:5px; margin:4px 8px 4px 0; }
+.audio-monitor input[type=number] {width: 7em;}
+.audio-monitor select {max-width:100%;}

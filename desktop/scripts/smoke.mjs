@@ -479,6 +479,38 @@ async function main() {
           );
           await sleep(800);
           const probe = "hydractrlOutput.sampleAudioMonitor().analysis.effective";
+          const limits =
+            "(()=>{const a=hydractrlOutput.sampleAudioMonitor().analysis;return [a.normalization,a.floorDb,a.ceilingDb].join('/')})()";
+          for (const [action, expected] of [
+            [
+              "document.querySelector('.floor').value=-6;document.querySelector('.audio-monitor .apply').click()",
+              -54,
+            ],
+            [
+              "document.querySelector('.floor').value=-66;document.querySelector('.audio-monitor .apply').click()",
+              -66,
+            ],
+            ["document.querySelector('.restore').click()", -54],
+          ]) {
+            await inSettings(action + ";true");
+            await sleep(500);
+            const readings = [await inOutput(limits), await inWindow(b, "B", limits)];
+            check(
+              "Both outputs apply dB limits " + expected,
+              readings.every((x) => x === "fixedDb/" + expected + "/-12"),
+              JSON.stringify(readings),
+            );
+          }
+          if (process.env.HYDRACTRL_SCREENSHOTS) {
+            const path = join(process.env.HYDRACTRL_SCREENSHOTS, "audio-settings.png");
+            await inSettings(
+              "document.querySelector('.floor').focus();document.querySelector('.bounds').scrollIntoView({block:'center'});true",
+            );
+            await sleep(200);
+            await inMain(
+              `const w = ${SETTINGS_WINDOW}; const image = await w.webContents.capturePage(); process.mainModule.require("node:fs").writeFileSync(${JSON.stringify(path)}, image.toPNG()); return true;`,
+            );
+          }
           for (const id of ["b", "a"]) {
             await inMainWindow('hydractrl.performance.focus("' + id + '");true');
             await sleep(350);
