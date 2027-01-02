@@ -19,7 +19,7 @@ export const waves = [
   "Turn in Steps",
   "Drift",
 ];
-export const detectors = ["Energy", "Accent", "Deviation", "Hit"];
+export const detectors = ["Energy", "Accent", "Deviation", "Hit", "Playing"];
 export const compatible = (wave, source, kind) =>
   source === "Audio"
     ? detectors.includes(wave)
@@ -47,6 +47,7 @@ export function normalizeMod(input, d) {
     sensitivity: 1,
     threshold: 0.05,
     gap: 0.12,
+    presenceTime: 0.8,
     curve: 1,
     attack: 0.02,
     release: 0.18,
@@ -79,6 +80,7 @@ export function normalizeMod(input, d) {
     ["damping", 0.01, 5],
     ["frequency", 0.01, 40],
     ["gap", 0, 60],
+    ["presenceTime", 0, 10],
     ["curve", 0.1, 10],
     ["threshold", 0, 1],
     ["sensitivity", 0, 100],
@@ -130,6 +132,8 @@ export function processor(d, input) {
     span = d.max - d.min;
   let mean = 0,
     prior = 0,
+    present = false,
+    lastPresent = -Infinity,
     lastAudioSignal = 0,
     last = Number.NEGATIVE_INFINITY,
     hit = Number.NEGATIVE_INFINITY,
@@ -165,14 +169,27 @@ export function processor(d, input) {
       const accent = Math.max(0, energy - prior);
       const trigger = energy > 0 && prior === 0 && t - hit >= c.gap;
       if (trigger) hit = t;
-      signal =
-        c.wave === "Energy"
-          ? energy
-          : c.wave === "Accent"
-            ? accent
-            : c.wave === "Hit"
-              ? +trigger
-              : energy - mean;
+      if (c.wave === "Playing") {
+        // A brief gap bridges notes. Only actual above-gate samples renew it.
+        // The lower release threshold applies during a note, never during a gap.
+        if (t < last) {
+          present = false;
+          lastPresent = -Infinity;
+        }
+        const gate = present ? c.threshold * 0.75 : c.threshold;
+        present = Number.isFinite(input) && level > gate;
+        if (present) lastPresent = t;
+        signal = Number(present || t - lastPresent < c.presenceTime);
+      } else {
+        signal =
+          c.wave === "Energy"
+            ? energy
+            : c.wave === "Accent"
+              ? accent
+              : c.wave === "Hit"
+                ? +trigger
+                : energy - mean;
+      }
       mean += (energy - mean) * (1 - Math.exp(-dt / 0.3));
       prior = energy;
       lastAudioSignal = signal;
