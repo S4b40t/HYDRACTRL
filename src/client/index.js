@@ -1126,6 +1126,7 @@ async function init() {
     }
     if (!isMobile)
       modulationPanel({
+        midi: () => midiManager,
         store: collection(),
         contexts: performanceContexts,
         events,

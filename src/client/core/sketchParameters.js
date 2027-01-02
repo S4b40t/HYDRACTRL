@@ -87,7 +87,7 @@ export function createParameterPickup(definition, getValue, initialPosition) {
   let previous = initialPosition;
   let armed = !takeover;
   let anchor = null;
-  return (cc) => {
+  const pickup = (cc) => {
     if (cc === previous) return undefined;
     if (!armed) {
       const value = getValue();
@@ -115,6 +115,8 @@ export function createParameterPickup(definition, getValue, initialPosition) {
     }
     return anchor.value - ((anchor.input - input) / (anchor.input - min)) * (anchor.value - min);
   };
+  pickup.acquired = () => armed;
+  return pickup;
 }
 
 /** A renderer owns one registry per execution; Hydra reads getters every frame. */

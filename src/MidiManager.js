@@ -803,9 +803,11 @@ export function createMidiManager(
     getParameterSlot: () => parameters?.getSlot(),
     configureParameter: (name, articulation) => parameters?.configure(name, articulation),
     resetParameterValues: () => parameters?.resetValues(),
-    assignParameter: (name, binding) => {
+    assignParameter: (name, binding, protectSaved = false) => {
       if (!activeDevice || !parameters) return "Select a MIDI input first.";
-      return (binding && parameterConflict(binding)) || parameters.assign(name, binding);
+      return (
+        (binding && parameterConflict(binding)) || parameters.assign(name, binding, protectSaved)
+      );
     },
 
     assignNavigation,
@@ -823,7 +825,9 @@ export function createMidiManager(
       controlLearn = { continuous, callback };
       return true;
     },
-    cancelControlLearn: () => {
+    learningControl: (callback) => controlLearn?.callback === callback,
+    cancelControlLearn: (callback) => {
+      if (typeof callback === "function" && controlLearn?.callback !== callback) return;
       controlLearn = null;
     },
     // Get the current MIDI mapping for reference

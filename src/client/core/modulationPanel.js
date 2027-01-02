@@ -1,11 +1,12 @@
 import { scene } from "./collection.js";
 import { followerDuration } from "./followerDuration.js";
 import { snapshot } from "./library.js";
+import { performanceStrip } from "./modPerformance.js";
 import { modWindow } from "./modWindow.js";
 import { compatible, detectors, normalizeMod, repeat, waves } from "./modulation.js";
 import { resolveMod, restoredMod, sameMod } from "./modulationRack.js";
 import { motionControls, motionName } from "./motionChoices.js";
-export function modulationPanel({ store, contexts, events, send }) {
+export function modulationPanel({ store, contexts, events, send, midi }) {
   const open = document.createElement("button");
   open.textContent = "MOD";
   open.title = "Modulation overview and calibration";
@@ -81,6 +82,7 @@ export function modulationPanel({ store, contexts, events, send }) {
   const report = (e) => {
     message.textContent = e?.message ?? e;
   };
+  const live = performanceStrip({ actions, contexts, midi, report });
   const command = (op, extra = {}) => send(contexts.get(), { op, id: selected?.id, ...extra });
   function layer(data, create = false) {
     const lane = contexts.get(),
@@ -259,7 +261,7 @@ export function modulationPanel({ store, contexts, events, send }) {
         motionName(c) === "Custom" ? c.dynamics : motionName(c),
         selected.name,
       ].join(" → ") +
-      (selected.amountControl ? "  ·  " + selected.amountControl : "  ·  Amount only");
+      (selected.amountControl ? "  ·  " + selected.amountControl : "  ·  Depth only");
     options.wave = audio ? detectors : waves.filter((w) => compatible(w, c.source, selected.kind));
     const keys = [
       "source",
@@ -314,6 +316,7 @@ export function modulationPanel({ store, contexts, events, send }) {
             : "";
       label.textContent =
         k[0].toUpperCase() + k.slice(1).replace(/[A-Z]/g, (m) => " " + m.toLowerCase()) + unit;
+      if (k === "amount") label.textContent = "Depth";
       if (k === "bipolar") label.className = "inline-toggle";
       if (k === "dynamics") label.textContent = "Response model";
       if (k === "order") label.textContent = "Apply curve";
@@ -326,7 +329,7 @@ export function modulationPanel({ store, contexts, events, send }) {
             ? "MOD CC 62–65 is neutral"
             : k === "band"
               ? "Shared Spectrum name or zero-based FFT index"
-              : k + unit + " · " + selected.name;
+              : (k === "amount" ? "Depth" : k) + unit + " · " + selected.name;
       if (options[k])
         for (const v of options[k])
           el.add(
@@ -387,6 +390,7 @@ export function modulationPanel({ store, contexts, events, send }) {
     paintDrafts();
     clearReadings();
     config = normalizeMod(item.config ?? { enabled: false, amount: 0.1 }, item);
+    live.select(item, config);
     original = structuredClone(config);
     compareMode = false;
     compare.setAttribute("aria-pressed", "false");
@@ -438,10 +442,12 @@ export function modulationPanel({ store, contexts, events, send }) {
     command("configure", { config: compareMode ? original : config }).catch(report);
   };
   async function refresh() {
+    live.select(null);
     const seq = ++revision;
     paintDrafts();
     if (box.hidden) return;
     const lane = contexts.get();
+    const previous = run === lane.running?.parameterRun ? selected?.id : null;
     run = lane.running?.parameterRun;
     clearReadings();
     title.textContent = "Select a target";
@@ -471,7 +477,7 @@ export function modulationPanel({ store, contexts, events, send }) {
         const pending = records.get(item.id);
         if (pending && !sameMod(pending.config, item.config, item)) records.delete(item.id);
       }
-      select(items[0]);
+      select(items.find((i) => i.id === previous) ?? items[0]);
     } catch (e) {
       report(e);
     }
@@ -485,6 +491,7 @@ export function modulationPanel({ store, contexts, events, send }) {
       contexts.get().running?.parameterRun !== run
     )
       return;
+    live.update(compareMode ? original : config);
     busy = true;
     const item = selected;
     try {
@@ -546,11 +553,14 @@ export function modulationPanel({ store, contexts, events, send }) {
   }
   setInterval(monitor, 40);
   open.onclick = () => {
+    live.cancel();
     if (!box.hidden) dock();
     box.hidden = !box.hidden;
     if (!box.hidden) refresh();
   };
+  detach.addEventListener("click", live.cancel);
   close.onclick = () => {
+    live.cancel();
     box.hidden = true;
     dock();
   };

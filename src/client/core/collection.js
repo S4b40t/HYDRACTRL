@@ -1,4 +1,5 @@
 import { normalizeParameterMappings } from "./parameterMappings.js";
+import { copyEntry, transferProfile } from "./profileTransfer.js";
 import { checkSketchSyntax } from "./sketchRunner.js";
 export const collectionKey = "hydractrl-collection-v2";
 const uuid = () => crypto.randomUUID();
@@ -137,8 +138,20 @@ export function transfer(current, source, from, to, indices, mode = "duplicate")
   const next = structuredClone(current),
     dest = next.banks[to],
     src = source.banks[from];
+  const bio = src.metadata.biotech;
+  const inherit = (library, definition) =>
+    transferProfile(
+      bio,
+      library,
+      definition,
+      source.metadata?.biotech?.controls,
+      mode === "replace" ? undefined : next.metadata?.biotech?.controls,
+    );
   if (mode === "replace") {
-    next.banks[to] = { ...structuredClone(src), bankIndex: to };
+    const replacement = { ...structuredClone(src), bankIndex: to };
+    next.banks[to] = replacement;
+    for (const definition of Object.values(bio?.instruments ?? {}))
+      inherit(replacement.metadata.biotech, definition);
     return normalizeCollection(next);
   }
   const selected = indices.map(([i, j]) => ({ ...structuredClone(scene(src, i)), slotIndex: j }));
@@ -169,18 +182,9 @@ export function transfer(current, source, from, to, indices, mode = "duplicate")
     library.instruments ??= {};
     const defs = library.instruments;
     const definition = src.metadata.biotech.instruments[key];
-    if (Object.hasOwn(defs, key))
-      requireValid(
-        JSON.stringify(defs[key]) === JSON.stringify(definition),
-        "Instrument conflict: " + key,
-      );
-    else
-      Object.defineProperty(defs, key, {
-        enumerable: true,
-        writable: true,
-        configurable: true,
-        value: structuredClone(definition),
-      });
+    inherit(library, definition);
+    copyEntry(defs, key, definition, "Instrument");
+
     for (const dependency of definition.dependencies ?? []) copyDefinition(dependency);
   }
   if (mode === "move")

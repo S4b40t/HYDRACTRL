@@ -113,6 +113,7 @@ export function rack(clock, audio, metadata, frame) {
           modulationEligible: true,
           modId: e.d.modId,
           amountControl: entries.get(e.config?.modId ?? e.d.modId)?.d.name,
+          reactControl: entries.get(e.config?.reactId ?? "react")?.d.name,
           unit: e.d.unit,
           kind: e.d.kind,
           modulation: e.d.modulation,

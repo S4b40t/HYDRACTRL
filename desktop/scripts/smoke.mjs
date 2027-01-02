@@ -885,7 +885,7 @@ async function main() {
         check(
           "Memory active with unity multiplier",
           await modUI(
-            'return status().includes("3 active")&&panel.querySelector("small").textContent.includes("Amount only")',
+            'return status().includes("3 active")&&panel.querySelector("small").textContent.includes("Depth only")',
           ),
           JSON.stringify(
             await modUI(

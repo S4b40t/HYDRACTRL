@@ -125,7 +125,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     picked.clear();
   }
 
-  function assign(name, candidate) {
+  function assign(name, candidate, protectSaved = false) {
     if (!active?.slot || !active.parameters.has(name))
       return "Save and run this sketch in a slot first.";
     const previous = mappings.get(name);
@@ -136,7 +136,8 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     if (binding) {
       for (const [other, assigned] of mappings) {
         if (other === name || controlKey(assigned) !== controlKey(binding)) continue;
-        if (active.parameters.has(other)) return `Already assigned to ${other} in this sketch.`;
+        if (protectSaved || active.parameters.has(other))
+          return `Already assigned to ${other} in this sketch.`;
         next.delete(other);
       }
       next.set(name, binding);
@@ -146,6 +147,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     if (!persist(next)) return "Could not save the sketch mapping.";
     mappings = next;
     pickups.delete(name);
+    picked.delete(name);
     if (!binding && previous?.articulation) onChange(snapshot());
     return null;
   }
@@ -176,6 +178,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
   }
 
   function resetValues(directOnly = false) {
+    picked.clear();
     pickups.clear();
     if (!active) return;
     let changed = !directOnly && Boolean(customHues);
@@ -204,7 +207,7 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
         );
       }
       const value = pickups.get(name)(control.value);
-      if (value !== undefined) picked.add(name);
+      if (pickups.get(name).acquired()) picked.add(name);
       if (value !== undefined && name === "Palette" && catalog) {
         if (!onPalette?.(value)) setPalette(value, false);
       } else if (value !== undefined && value !== active.values.get(name)) {
@@ -255,6 +258,19 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
     setPalette,
     setCustom,
     getCatalog: () => catalog,
+    binding: (name) => mappings.get(name),
+    setValue(name, value) {
+      const d = active?.parameters.get(name);
+      if (!d || !Number.isFinite(value)) return false;
+      const next = Math.min(d.max, Math.max(d.min, value));
+      if (next !== active.values.get(name)) {
+        active.values.set(name, next);
+        pickups.delete(name);
+        picked.delete(name);
+        onChange(snapshot());
+      }
+      return true;
+    },
     getValue: (name) => active?.values.get(name),
     assign,
     configure,
@@ -277,7 +293,11 @@ export function createParameterMappings({ read, write, onChange, onPalette }) {
       if (active) mappings = resolve(active.slot ? read(active.slot) : new Map());
     },
     pickup: (name) =>
-      !mappings.has(name) ? "Unmapped" : picked.has(name) ? "Picked up" : "Waiting for pickup",
+      !mappings.has(name)
+        ? "Unmapped"
+        : picked.has(name) || active?.parameters.get(name)?.takeover === false
+          ? "Picked up"
+          : "Waiting for pickup",
     resetPickup: () => {
       picked.clear();
       pickups.clear();
