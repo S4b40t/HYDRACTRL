@@ -100,3 +100,68 @@ test("live dedicated values, crossing, recall, assignment and direct takeover", 
   for (let i = 62; i <= 65; i++) expect(intensity(i, true)).toBe(0);
   expect(new Set(["Unmapped", "Picked up", "Waiting for pickup"].map(indicator)).size).toBe(3);
 });
+import { openCollection } from "./collection.js";
+import { modLayer, saveDefinition } from "./modSave.js";
+import { rack } from "./modulationRack.js";
+import { capture, resolvePreset } from "./presets.js";
+for (const scope of ["Instrument", "Scene", "Shared Profile", "Preset"])
+  test(scope + " saves the full definition independently of performance state", () => {
+    const current = fixture(),
+      slot = current.banks[0].slots[0];
+    const lane = {
+      slot: { bank: 0, slot: 0 },
+      running: { metadata: { sceneId: slot.id } },
+      presetId: "p1",
+    };
+    slot.metadata.presets = [{ id: "p1", name: "One", values: { amount: 0.9 } }];
+    const config = {
+      enabled: false,
+      source: "Audio",
+      wave: "Energy",
+      band: "Total",
+      amount: -0.4,
+      dynamics: "Spring",
+      sensitivity: 2,
+      threshold: 0.2,
+      attack: 0.1,
+      release: 0.2,
+      direction: "Lower",
+      policy: "Clamp",
+      curve: 2,
+    };
+    const target = { id: "radius", config };
+    const { data } = saveDefinition(current, lane, scope, target, config);
+    const db = new Map(),
+      storage = { getItem: (k) => db.get(k) ?? null, setItem: (k, v) => db.set(k, v) };
+    openCollection(storage).save(data);
+    const next = normalizeCollection(JSON.parse(JSON.stringify(openCollection(storage).data)));
+    expect(modLayer(next, lane, scope).modulation.radius).toEqual(config);
+    expect(next.banks[0].slots[0].metadata.presets[0].values).toEqual({ amount: 0.9 });
+    expect(
+      modLayer(saveDefinition(next, lane, scope, target, config, true).data, lane, scope).modulation
+        .radius,
+    ).toBeUndefined();
+    expect(modLayer(current, lane, scope)?.modulation).toBeUndefined();
+  });
+test("dedicated live values use one signed depth and ordinary presets", () => {
+  const d = { id: "level", name: "MOD", min: 0, max: 1, default: 0.8, eligible: true };
+  const p = createParameterMappings({ read: () => new Map(), onChange: () => {} });
+  p.activate("run", {}, [d]);
+  const host = rack({ read: () => ({ elapsed: 1, bpm: 120 }) }, { fft: [1] }, {});
+  host.define(d, () => p.getValue("MOD"));
+  host.define({ ...d, id: "react", name: "REACT" }, () => 0);
+  const config = { source: "Free", wave: "Square", period: 4, amount: -0.4, modId: "level" };
+  const get = host.define(
+    { ...d, id: "radius", name: "Radius", modId: "other", modulation: config },
+    () => 0.8,
+  );
+  expect(host.control({ op: "list" })[0].amountControl).toBe("MOD");
+  const saved = capture([d], p.snapshot());
+  for (let i = 1; i <= 50; i++) {
+    p.setValue("MOD", i / 100);
+    expect(get()).toBeCloseTo(0.8 - (0.4 * i) / 100);
+  }
+  p.recall(resolvePreset([d], saved));
+  expect(get()).toBeCloseTo(0.48);
+  expect(host.control({ op: "read", id: "radius" }).processors).toBe(1);
+});

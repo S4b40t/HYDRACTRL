@@ -238,11 +238,11 @@ async function main() {
     // Windows the output renders in an offscreen window of its own, which
     // can come first in getAllWindows().
     const MAIN_WINDOW =
-      "BrowserWindow.getAllWindows().filter((w) => !w.webContents.isOffscreen()).sort((a, b) => a.id - b.id)[0]";
+      "BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && !w.webContents.isDestroyed() && !w.webContents.isOffscreen()).sort((a, b) => a.id - b.id)[0]";
     const SETTINGS_WINDOW =
       'BrowserWindow.getAllWindows().find((w) => w.getTitle() === "HYDRACTRL Settings")';
     const OUTPUT_WINDOW =
-      'BrowserWindow.getAllWindows().find((w) => w.webContents.isOffscreen()&&!w.webContents.getURL().includes("outputId=b"))';
+      'BrowserWindow.getAllWindows().find((w) => (!w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.isOffscreen())&&!w.webContents.getURL().includes("outputId=b"))';
     const inWindow = (finder, name, code) =>
       inMain(
         `const w = ${finder}; if (!w) throw new Error("no ${name} window"); return w.webContents.executeJavaScript(${JSON.stringify(code)});`,
@@ -456,7 +456,7 @@ async function main() {
       }
       if (flag("--rebuild") && mirrored?.active) {
         const b =
-          'BrowserWindow.getAllWindows().find(w=>w.webContents.isOffscreen()&&w.webContents.getURL().includes("outputId=b"))';
+          'BrowserWindow.getAllWindows().find(w=>(!w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.isOffscreen())&&w.webContents.getURL().includes("outputId=b"))';
         await inMainWindow(
           "hydractrlDesktop.updateSettings({outputB:{enabled:true,width:1280,height:720,frameRate:60}})",
         );
@@ -553,7 +553,7 @@ async function main() {
               try{
                 const dom=await dbg.sendCommand("Memory.getDOMCounters");
                 const metrics=app.getAppMetrics();
-                return {listeners:dom.jsEventListeners,windows:BrowserWindow.getAllWindows().filter(w=>w.webContents.isOffscreen()).length,renderers:metrics.filter(m=>m.type==="Tab").length,gpuProcessKB:metrics.find(m=>m.type==="GPU")?.memory.workingSetSize};
+                return {listeners:dom.jsEventListeners,windows:BrowserWindow.getAllWindows().filter(w=>(!w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.isOffscreen())).length,renderers:metrics.filter(m=>m.type==="Tab").length,gpuProcessKB:metrics.find(m=>m.type==="GPU")?.memory.workingSetSize};
               }finally{dbg.detach()}`);
             const media = await inWindow(
               target,
@@ -678,7 +678,7 @@ async function main() {
       }
       if (flag("--biotech") && mirrored?.active) {
         const outputB =
-          'BrowserWindow.getAllWindows().find(w=>w.webContents.isOffscreen()&&w.webContents.getURL().includes("outputId=b"))';
+          'BrowserWindow.getAllWindows().find(w=>(!w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.isOffscreen())&&w.webContents.getURL().includes("outputId=b"))';
         async function benchmark(dual) {
           if (!flag("--trials")) return;
           const heads = dual ? [inOutput, (code) => inWindow(outputB, "B", code)] : [inOutput];

@@ -1,7 +1,7 @@
-import { scene } from "./collection.js";
 import { followerDuration } from "./followerDuration.js";
 import { snapshot } from "./library.js";
 import { performanceStrip } from "./modPerformance.js";
+import { modLayer, saveDefinition } from "./modSave.js";
 import { modWindow } from "./modWindow.js";
 import { compatible, detectors, normalizeMod, repeat, waves } from "./modulation.js";
 import { resolveMod, restoredMod, sameMod } from "./modulationRack.js";
@@ -84,36 +84,13 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
   };
   const live = performanceStrip({ actions, contexts, midi, report });
   const command = (op, extra = {}) => send(contexts.get(), { op, id: selected?.id, ...extra });
-  function layer(data, create = false) {
-    const lane = contexts.get(),
-      bank = data.banks[lane.slot.bank],
-      slot = scene(bank, lane.slot.slot);
-    if (slot.id !== lane.running.metadata.sceneId) throw Error("Recall this scene before editing");
-    const key = slot.metadata.biotech.instrument,
-      library = bank.metadata.biotech,
-      instrument = library.instruments[key];
-    if (scope.value === "Scene") {
-      if (create) slot.metadata.biotech.overrides ??= {};
-      return slot.metadata.biotech.overrides;
-    }
-    if (scope.value === "Preset") return slot.metadata.presets?.find((p) => p.id === lane.presetId);
-    if (scope.value === "Shared Profile") {
-      if (create) {
-        library.profiles ??= {};
-        instrument.profile ??= "shared";
-        library.profiles[instrument.profile] ??= {};
-      }
-      return library.profiles?.[instrument.profile];
-    }
-    return instrument;
-  }
   const drafts = new Map();
   const marker = document.createElement("small");
   marker.style.cssText = "display:block;color:#ffcb82;font-weight:600";
   header.parentNode.append(marker);
   function laneDrafts() {
     const lane = contexts.get();
-    if (drafts.get(lane.id)?.run !== lane.running?.parameterRun)
+    if (!drafts.has(lane.id) || drafts.get(lane.id)?.run !== lane.running?.parameterRun)
       drafts.set(lane.id, { run: lane.running?.parameterRun, items: new Map() });
     return drafts.get(lane.id).items;
   }
@@ -135,7 +112,7 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
     const records = laneDrafts();
     let baseline;
     try {
-      baseline = layer(store.data)?.modulation?.[selected.id];
+      baseline = modLayer(store.data, contexts.get(), scope.value)?.modulation?.[selected.id];
     } catch {}
     if (sameMod(selected.config, baseline ?? selected.saved, selected)) records.delete(selected.id);
     else records.set(selected.id, { scope: scope.value, config: selected.config });
@@ -147,16 +124,14 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
   };
   function save(remove) {
     try {
-      const data = structuredClone(store.data),
-        target = layer(data, true);
-      if (!selected || (!remove && !selected.config)) throw Error("Create modulation first");
-      if (!target) throw Error("Choose an authored preset first");
-      if (remove) {
-        if (target.modulation) Reflect.deleteProperty(target.modulation, selected.id);
-      } else {
-        target.modulation ??= {};
-        target.modulation[selected.id] = structuredClone(config);
-      }
+      const { data, target } = saveDefinition(
+        store.data,
+        contexts.get(),
+        scope.value,
+        selected,
+        config,
+        remove,
+      );
       const lane = contexts.get(),
         meta = snapshot(data, lane.slot, lane.id);
       meta.preset = meta.scene.presets?.find((p) => p.id === lane.presetId);
@@ -505,7 +480,9 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
         box.querySelector("pre").textContent = data.reason;
         return;
       }
-      const pickup = contexts.get().parameters.pickup?.(item.name) ?? "";
+      const pickup = item.amountControl
+        ? "Amount · " + contexts.get().parameters.pickup(item.amountControl)
+        : "";
       box.querySelector("pre").textContent =
         "Manual " +
         fmt(data.manual) +
