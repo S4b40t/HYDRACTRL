@@ -59,3 +59,31 @@ test("D3 waves, compatibility, limits and cost", () => {
     expect(p(0.8, clock(1), []).effective).toBeCloseTo(expected);
   }
 });
+
+test("Playing bridges kicks, releases through silence and rearms above threshold", () => {
+  const p = processor(d, { source: "Audio", wave: "Playing", threshold: 0.4 });
+  const at = (t, v) => p(0, clock(t), [v]).signal;
+  expect(at(0, 0.39)).toBe(0);
+  expect(at(0.1, 0.5)).toBe(1);
+  expect(at(0.2, 0.35)).toBe(1);
+  expect(at(0.3, 0)).toBe(1);
+  expect(at(0.6, 0.9)).toBe(1);
+  expect(at(1.25, 0)).toBe(1);
+  expect(at(1.45, 0.35)).toBe(0);
+  expect(at(1.5, 0.6)).toBe(1);
+  expect(at(0, 0)).toBe(0);
+});
+
+test("Playing respects named bands, time, REACT and bypass", () => {
+  const config = { source: "Audio", wave: "Playing", band: "Low", presenceTime: 1.2 };
+  const p = processor(d, config);
+  const low = (name) => Number(name === "Low");
+  expect(p(0, clock(0), low, 0.5, 0.5).delta).toBeCloseTo(0.25);
+  expect(p(0, clock(0.1), low, 1, 0).delta).toBe(0);
+  expect(p(0, clock(0.2), low, 1, 1, true).delta).toBe(0);
+  expect(p(0, clock(1.3), []).signal).toBe(1);
+  expect(p(0, clock(1.5), []).signal).toBe(0);
+  expect(compatible("Playing", "Tempo")).toBe(false);
+  expect(compatible("Playing", "Free")).toBe(false);
+  expect(() => processor(d, { ...config, presenceTime: -1 })).toThrow("presenceTime");
+});
