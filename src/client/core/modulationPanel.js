@@ -186,6 +186,7 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
           "steps",
           "alignment",
           "gap",
+          "presenceTime",
           "returnMode",
         ])
           Reflect.deleteProperty(next, k);
@@ -249,7 +250,7 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
       ...(c.policy === "Headroom" ? ["headroom"] : []),
       ...(c.direction === "Offset" ? ["offset"] : []),
       ...(audio
-        ? ["band", "sensitivity", "threshold", "gap"]
+        ? ["band", "sensitivity", "threshold", c.wave === "Playing" ? "presenceTime" : "gap"]
         : ["period", "phase", "alignment", "returnMode", "steps"]),
       "dynamics",
       "smoothing",
@@ -282,7 +283,7 @@ export function modulationPanel({ store, contexts, events, send, midi }) {
       const duration = k === "attack" || k === "release";
       const unit = duration
         ? " (ms to 95%)"
-        : ["gap", "smoothing"].includes(k)
+        : ["gap", "presenceTime", "smoothing"].includes(k)
           ? " s"
           : k === "period"
             ? c.source === "Tempo"
